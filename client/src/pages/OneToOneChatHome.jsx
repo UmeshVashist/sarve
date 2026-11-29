@@ -120,6 +120,19 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
   const [editingGroup, setEditingGroup] = useState(null); // null for create, group obj for edit
   const [isMemberModalOpen, setIsMemberModalOpen] = useState(false);
   const [isGroupMembersModalOpen, setIsGroupMembersModalOpen] = useState(false);
+  const [viewingMemberGroups, setViewingMemberGroups] = useState(null);
+
+  // Groups where the selected member is currently added
+  const memberAssignedGroups = useMemo(() => {
+    if (!viewingMemberGroups) return [];
+    return groups.filter(g =>
+      Array.isArray(g.members) &&
+      g.members.some(gm =>
+        gm.id === viewingMemberGroups.id ||
+        (gm.name && viewingMemberGroups.name && gm.name.trim().toLowerCase() === viewingMemberGroups.name.trim().toLowerCase())
+      )
+    );
+  }, [viewingMemberGroups, groups]);
 
   // 3-Dots Dropdown Menu State
   const [isMenuOpen, setIsMenuOpen] = useState(false);
@@ -2698,13 +2711,37 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
                                   ? groups.filter(g => Array.isArray(g.members) && g.members.some(gm => gm.id === m.id || (gm.name && m.name && gm.name.trim().toLowerCase() === m.name.trim().toLowerCase()))).length
                                   : (m.group_count ?? m.groups_count ?? 0);
                                 return (
-                                  <span style={{
-                                    fontSize: '11px',
-                                    color: realCount > 0 ? '#2563EB' : '#64748B',
-                                    fontWeight: realCount > 0 ? 600 : 400
-                                  }}>
-                                    In {realCount} {realCount === 1 ? 'group' : 'groups'}
-                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewingMemberGroups(m)}
+                                    title={`Click to view groups where ${m.name} is added`}
+                                    style={{
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      gap: '3px',
+                                      fontSize: '11px',
+                                      color: realCount > 0 ? '#1D4ED8' : '#64748B',
+                                      backgroundColor: realCount > 0 ? '#EFF6FF' : '#F1F5F9',
+                                      border: `1px solid ${realCount > 0 ? '#BFDBFE' : '#E2E8F0'}`,
+                                      borderRadius: '12px',
+                                      padding: '1px 8px',
+                                      marginTop: '3px',
+                                      cursor: 'pointer',
+                                      fontWeight: 600,
+                                      transition: 'all 0.15s ease'
+                                    }}
+                                    onMouseEnter={(e) => {
+                                      e.currentTarget.style.backgroundColor = realCount > 0 ? '#DBEAFE' : '#E2E8F0';
+                                      e.currentTarget.style.borderColor = realCount > 0 ? '#93C5FD' : '#CBD5E1';
+                                    }}
+                                    onMouseLeave={(e) => {
+                                      e.currentTarget.style.backgroundColor = realCount > 0 ? '#EFF6FF' : '#F1F5F9';
+                                      e.currentTarget.style.borderColor = realCount > 0 ? '#BFDBFE' : '#E2E8F0';
+                                    }}
+                                  >
+                                    <span>In {realCount} {realCount === 1 ? 'group' : 'groups'}</span>
+                                    <ChevronRight size={11} />
+                                  </button>
                                 );
                               })()}
                             </div>
@@ -2746,6 +2783,224 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
                   );
                 })}
               </div>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* ========================================================== */}
+      {/* MODAL 4: Popover / Modal Showing Groups of Selected Member */}
+      {/* ========================================================== */}
+      {viewingMemberGroups && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 1000000,
+            backgroundColor: 'rgba(15, 23, 42, 0.55)',
+            backdropFilter: 'blur(3px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setViewingMemberGroups(null)}
+        >
+          <div
+            style={{
+              backgroundColor: '#FFFFFF',
+              borderRadius: '16px',
+              width: '100%',
+              maxWidth: '430px',
+              maxHeight: '82vh',
+              display: 'flex',
+              flexDirection: 'column',
+              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
+              border: '1px solid #CBD5E1',
+              overflow: 'hidden'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header */}
+            <div style={{
+              padding: '14px 18px',
+              borderBottom: '1px solid #E2E8F0',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              backgroundColor: '#F8FAFC'
+            }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <span style={{
+                  width: '34px',
+                  height: '34px',
+                  borderRadius: '50%',
+                  backgroundColor: viewingMemberGroups.avatar_color || '#2563EB',
+                  color: '#FFFFFF',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '13px',
+                  fontWeight: 700
+                }}>
+                  {viewingMemberGroups.name.charAt(0).toUpperCase()}
+                </span>
+                <div>
+                  <div style={{ fontSize: '14.5px', fontWeight: 800, color: '#0F172A' }}>
+                    {viewingMemberGroups.name}
+                  </div>
+                  <div style={{ fontSize: '11.5px', color: '#64748B' }}>
+                    Added in {memberAssignedGroups.length} {memberAssignedGroups.length === 1 ? 'group' : 'groups'}
+                  </div>
+                </div>
+              </div>
+              <button
+                onClick={() => setViewingMemberGroups(null)}
+                style={{
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  color: '#64748B',
+                  padding: '4px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  borderRadius: '6px'
+                }}
+                title="Close"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Group List Body */}
+            <div style={{ padding: '16px', overflowY: 'auto', flex: 1 }}>
+              {memberAssignedGroups.length === 0 ? (
+                <div style={{
+                  textAlign: 'center',
+                  padding: '30px 16px',
+                  color: '#64748B',
+                  fontSize: '13px'
+                }}>
+                  <Users size={32} color="#94A3B8" style={{ margin: '0 auto 8px', display: 'block' }} />
+                  <div style={{ fontWeight: 600, color: '#334155' }}>
+                    {viewingMemberGroups.name} kisi bhi group me add nahi hai.
+                  </div>
+                  <div style={{ fontSize: '11.5px', marginTop: '6px', color: '#94A3B8' }}>
+                    Aap kisi bhi group me jaakar "Add/Remove Members" se inhe add kar sakte hain.
+                  </div>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ fontSize: '12px', fontWeight: 700, color: '#475569', marginBottom: '2px' }}>
+                    Joined Groups ({memberAssignedGroups.length}):
+                  </div>
+                  {memberAssignedGroups.map((grp) => (
+                    <div
+                      key={grp.id}
+                      onClick={() => {
+                        setActiveGroupId(grp.id);
+                        setViewingMemberGroups(null);
+                        setIsMemberModalOpen(false);
+                      }}
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: '10px 12px',
+                        borderRadius: '10px',
+                        border: '1px solid #E2E8F0',
+                        backgroundColor: activeGroupId === grp.id ? '#EFF6FF' : '#F8FAFC',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s ease'
+                      }}
+                      onMouseEnter={(e) => {
+                        e.currentTarget.style.backgroundColor = '#EFF6FF';
+                        e.currentTarget.style.borderColor = '#93C5FD';
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.style.backgroundColor = activeGroupId === grp.id ? '#EFF6FF' : '#F8FAFC';
+                        e.currentTarget.style.borderColor = '#E2E8F0';
+                      }}
+                      title="Click to open this group chat"
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flex: 1, minWidth: 0 }}>
+                        <span style={{ fontSize: '20px', lineHeight: 1 }}>
+                          {grp.logo_url || '💬'}
+                        </span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{
+                            fontSize: '13.5px',
+                            fontWeight: 700,
+                            color: '#0F172A',
+                            whiteSpace: 'nowrap',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis'
+                          }}>
+                            {grp.name}
+                          </div>
+                          {grp.description && (
+                            <div style={{
+                              fontSize: '11px',
+                              color: '#64748B',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}>
+                              {grp.description}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                        <span style={{
+                          fontSize: '11px',
+                          fontWeight: 600,
+                          color: '#2563EB',
+                          backgroundColor: '#DBEAFE',
+                          padding: '2px 7px',
+                          borderRadius: '6px',
+                          whiteSpace: 'nowrap'
+                        }}>
+                          {Array.isArray(grp.members) ? grp.members.length : 0} members
+                        </span>
+                        <ChevronRight size={14} color="#94A3B8" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Footer */}
+            <div style={{
+              padding: '12px 18px',
+              borderTop: '1px solid #E2E8F0',
+              backgroundColor: '#F8FAFC',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center'
+            }}>
+              <span style={{ fontSize: '11px', color: '#94A3B8' }}>
+                Group par click karke chat open karein
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewingMemberGroups(null)}
+                style={{
+                  padding: '6px 14px',
+                  backgroundColor: '#0F172A',
+                  color: '#FFFFFF',
+                  border: 'none',
+                  borderRadius: '8px',
+                  fontSize: '12.5px',
+                  fontWeight: 700,
+                  cursor: 'pointer'
+                }}
+              >
+                Close
+              </button>
             </div>
           </div>
         </div>,
