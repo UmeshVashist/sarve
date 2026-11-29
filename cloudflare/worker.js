@@ -2941,9 +2941,11 @@ export default {
         const q = (url.searchParams.get('q') || '').trim();
         let query = `
           SELECT cm.id, cm.name, cm.avatar_color, cm.created_at,
-                 COUNT(cgm.group_id) as groups_count
+                 COUNT(DISTINCT cg.id) as group_count,
+                 COUNT(DISTINCT cg.id) as groups_count
           FROM chat_members cm
           LEFT JOIN chat_group_members cgm ON cm.id = cgm.member_id
+          LEFT JOIN chat_groups cg ON cgm.group_id = cg.id
         `;
         const params = [];
         if (q) {

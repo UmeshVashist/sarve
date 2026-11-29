@@ -607,6 +607,7 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
         showToast(editingGroup ? 'Group updated successfully' : 'Group created successfully');
         setIsGroupModalOpen(false);
         await fetchGroups(groupSearch);
+        fetchMembers();
         if (!editingGroup && data.group_id) {
           setActiveGroupId(data.group_id);
         }
@@ -628,6 +629,7 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
         showToast('Group deleted successfully');
         const remaining = groups.filter(g => g.id !== grpId);
         setGroups(remaining);
+        fetchMembers();
         if (activeGroupId === grpId) {
           setActiveGroupId(remaining.length > 0 ? remaining[0].id : null);
         }
@@ -658,6 +660,7 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
         showToast('Group members updated successfully');
         setIsGroupMembersModalOpen(false);
         fetchGroups(groupSearch);
+        fetchMembers();
       }
     } catch (err) {
       showToast('Error updating group members');
@@ -905,7 +908,11 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
         <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? '6px' : '10px' }}>
           {/* Manage All Members Button */}
           <button
-            onClick={() => setIsMemberModalOpen(true)}
+            onClick={() => {
+              fetchMembers();
+              fetchGroups();
+              setIsMemberModalOpen(true);
+            }}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
@@ -2686,9 +2693,20 @@ export default function OneToOneChatHome({ onBackToDashboard }) {
                               <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
                                 {m.name}
                               </div>
-                              <span style={{ fontSize: '11px', color: '#64748B' }}>
-                                In {m.group_count || 0} groups
-                              </span>
+                              {(() => {
+                                const realCount = (groups && groups.length > 0)
+                                  ? groups.filter(g => Array.isArray(g.members) && g.members.some(gm => gm.id === m.id || (gm.name && m.name && gm.name.trim().toLowerCase() === m.name.trim().toLowerCase()))).length
+                                  : (m.group_count ?? m.groups_count ?? 0);
+                                return (
+                                  <span style={{
+                                    fontSize: '11px',
+                                    color: realCount > 0 ? '#2563EB' : '#64748B',
+                                    fontWeight: realCount > 0 ? 600 : 400
+                                  }}>
+                                    In {realCount} {realCount === 1 ? 'group' : 'groups'}
+                                  </span>
+                                );
+                              })()}
                             </div>
                           </div>
 
