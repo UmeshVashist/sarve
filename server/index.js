@@ -2316,10 +2316,11 @@ app.put('/api/docs/file/:key(*)', (req, res) => {
       fileSize = Buffer.byteLength(content, 'utf8');
     }
 
-    db.prepare('UPDATE doc_store_files SET file_size = ?, content_type = ? WHERE id = ?')
-      .run(fileSize, content_type || record.content_type, record.id);
+    const modifiedAt = new Date().toISOString();
+    db.prepare('UPDATE doc_store_files SET file_size = ?, content_type = ?, modified_at = ?, updated_at = ? WHERE id = ?')
+      .run(fileSize, content_type || record.content_type, modifiedAt, modifiedAt, record.id);
 
-    res.json({ success: true, message: `"${record.file_name}" saved successfully`, file_size: fileSize });
+    res.json({ success: true, message: `"${record.file_name}" saved successfully`, file_size: fileSize, modified_at: modifiedAt });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

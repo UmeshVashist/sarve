@@ -222,7 +222,8 @@ function initDB() {
       storage_type TEXT DEFAULT 'R2',
       uploaded_by TEXT DEFAULT 'Admin',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      modified_at DATETIME DEFAULT NULL
     );
 
     CREATE TABLE IF NOT EXISTS pass_ms_entries (

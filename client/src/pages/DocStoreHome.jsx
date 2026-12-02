@@ -28,6 +28,24 @@ function formatBytes(bytes, decimals = 2) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(dm)) + ' ' + sizes[i];
 }
 
+// Format last modified date & time cleanly for TXT and Word documents
+function formatModifiedDateTime(value) {
+  if (!value) return '—';
+  const normalized = typeof value === 'string' && !value.includes('T') && !value.endsWith('Z')
+    ? value.replace(' ', 'T') + 'Z'
+    : value;
+  const d = new Date(normalized);
+  if (Number.isNaN(d.getTime())) return '—';
+  return d.toLocaleString('en-IN', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true
+  });
+}
+
 // Helper to determine file icon by extension
 function getFileIcon(fileName) {
   const ext = (fileName || '').split('.').pop().toLowerCase();
@@ -880,6 +898,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                   <th>Size</th>
                   <th>Type</th>
                   <th>Uploaded Date</th>
+                  <th>Modified</th>
                   <th style={{ textAlign: 'center', width: '130px' }}>Actions</th>
                 </tr>
               </thead>
@@ -924,6 +943,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                       <td>
                         <span className="doc-ext-badge" style={{ background: '#CCFBF1', color: '#0D9488' }}>FOLDER</span>
                       </td>
+                      <td style={{ color: '#64748B', fontSize: '13px' }}>—</td>
                       <td style={{ color: '#64748B', fontSize: '13px' }}>—</td>
                       <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
@@ -987,6 +1007,11 @@ export default function DocStoreHome({ onBackToDashboard }) {
                     </td>
                     <td style={{ color: '#64748B', fontSize: '13px', whiteSpace: 'nowrap' }}>
                       {file.created_at ? new Date(file.created_at).toLocaleDateString() : 'Today'}
+                    </td>
+                    <td style={{ color: '#475569', fontSize: '12.5px', whiteSpace: 'nowrap', fontWeight: isEditableDocument(file.file_name) && file.modified_at ? 600 : 400 }}>
+                      {isEditableDocument(file.file_name) && file.modified_at
+                        ? formatModifiedDateTime(file.modified_at)
+                        : '—'}
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>

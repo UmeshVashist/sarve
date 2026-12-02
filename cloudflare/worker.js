@@ -497,9 +497,13 @@ async function ensureD1Database(db) {
         storage_type TEXT DEFAULT 'R2',
         uploaded_by TEXT DEFAULT 'Admin',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        modified_at DATETIME DEFAULT NULL
       );
     `).run();
+    try {
+      await db.prepare("ALTER TABLE doc_store_files ADD COLUMN modified_at DATETIME DEFAULT NULL").run();
+    } catch (e) {}
 
     // 18. Pass MS Table (Password Management System)
     await db.prepare(`
@@ -2813,15 +2817,17 @@ export default {
           }
         }
 
+        const modifiedAt = new Date().toISOString();
         await env.DB.prepare(
-          'UPDATE doc_store_files SET file_size = ?, content_type = ? WHERE id = ?'
-        ).bind(fileSize, newContentType, record.id).run();
+          'UPDATE doc_store_files SET file_size = ?, content_type = ?, modified_at = ?, updated_at = ? WHERE id = ?'
+        ).bind(fileSize, newContentType, modifiedAt, modifiedAt, record.id).run();
 
         return new Response(JSON.stringify({
           success: true,
           message: `"${record.file_name}" saved successfully!`,
           file_key: record.file_key,
-          file_size: fileSize
+          file_size: fileSize,
+          modified_at: modifiedAt
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
