@@ -1,12 +1,22 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import JSZip from 'jszip';
 import {
   Folder, FolderPlus, UploadCloud, File, FileText, Image as ImageIcon,
   FileSpreadsheet, Trash2, Download, HardDrive,
   Search, ArrowLeft, RefreshCw, ChevronRight, CheckCircle2,
-  AlertCircle, X, Plus, FolderOpen, Database, Eye, ArrowUpLeft
+  AlertCircle, X, Plus, FolderOpen, Database, Eye, ArrowUpLeft,
+  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
+import {
+  isEditableTextFile,
+  isEditableWordFile,
+  isEditableDocument,
+  extractWordToHtml,
+  htmlElementToDocxBlob,
+  htmlToWordDocBlob
+} from '../utils/docEditorUtils';
 
 // Utility to format bytes into readable KB/MB/GB
 function formatBytes(bytes, decimals = 2) {
@@ -49,6 +59,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
   const [isNewFolderModalOpen, setIsNewFolderModalOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
+  // Live Document Editor Modal (only for .txt, .doc, .docx)
+  const [editingFile, setEditingFile] = useState(null);
+  const [editorLoading, setEditorLoading] = useState(false);
+  const [editorSaving, setEditorSaving] = useState(false);
+  const [editorText, setEditorText] = useState('');
+  const [editorInitialHtml, setEditorInitialHtml] = useState('');
+  const editorContentRef = useRef(null);
+
   // Hidden File & Folder Inputs
   const fileInputRef = useRef(null);
   const folderInputRef = useRef(null);
@@ -57,13 +75,21 @@ export default function DocStoreHome({ onBackToDashboard }) {
   // Escape key handler for modal
   useEffect(() => {
     const handleKeyDown = (e) => {
-      if (e.key === 'Escape' && isNewFolderModalOpen) {
-        setIsNewFolderModalOpen(false);
+      if (e.key === 'Escape') {
+        if (editingFile && !editorSaving) setEditingFile(null);
+        else if (isNewFolderModalOpen) setIsNewFolderModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewFolderModalOpen]);
+  }, [isNewFolderModalOpen, editingFile, editorSaving]);
+
+  // Populate contentEditable editor when Word HTML loads
+  useEffect(() => {
+    if (editingFile && isEditableWordFile(editingFile.file_name) && !editorLoading && editorContentRef.current) {
+      editorContentRef.current.innerHTML = editorInitialHtml || '<p><br></p>';
+    }
+  }, [editingFile, editorLoading, editorInitialHtml]);
 
   // Load files and folders from Cloudflare Database / R2
   const fetchDocStore = async (folder = currentFolder, query = searchQuery) => {
@@ -295,34 +321,180 @@ export default function DocStoreHome({ onBackToDashboard }) {
     }
   };
 
-  // Download Entire Folder (downloads all files inside sequentially)
+  // Trigger a guaranteed browser file download from a Blob (never opens/views in tab)
+  const triggerBlobDownload = (blob, fileName) => {
+    const blobUrl = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = fileName || 'download';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 2000);
+  };
+
+  // Download Single File as Blob (forces download, never views in browser)
+  const handleDownloadFile = async (file) => {
+    try {
+      setStatusBanner({ type: 'success', message: `Downloading "${file.file_name}"...` });
+      const res = await fetch(`${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}?download=1&_t=${Date.now()}`);
+      if (!res.ok) throw new Error(`Download failed (${res.status})`);
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        const errData = await res.json();
+        throw new Error(errData.message || 'File binary not available in R2');
+      }
+      const blob = await res.blob();
+      triggerBlobDownload(blob, file.file_name);
+      setStatusBanner({ type: 'success', message: `Downloaded "${file.file_name}" successfully.` });
+    } catch (err) {
+      setStatusBanner({ type: 'error', message: 'Download error: ' + err.message });
+    } finally {
+      setTimeout(() => setStatusBanner(null), 4000);
+    }
+  };
+
+  // Download Entire Folder as a single .zip archive (never views files inside)
   const handleDownloadFolder = async (folderPath) => {
     try {
-      setStatusBanner({ type: 'success', message: `Fetching files in "${folderPath}" for download...` });
+      setStatusBanner({ type: 'success', message: `Preparing ZIP archive for "${folderPath}"...` });
       const res = await fetch(`${API_BASE_URL}/api/docs/folder/files?folder_path=${encodeURIComponent(folderPath)}&_t=${Date.now()}`);
       const data = await res.json();
 
       if (!data.success || !Array.isArray(data.files) || data.files.length === 0) {
         alert('No files found inside this folder to download.');
+        setStatusBanner(null);
         return;
       }
 
-      setStatusBanner({ type: 'success', message: `Downloading ${data.files.length} file(s) from "${folderPath}"...` });
+      setStatusBanner({ type: 'success', message: `Packing ${data.files.length} file(s) from "${folderPath}" into ZIP...` });
 
-      // Trigger sequential download of each file
+      const zip = new JSZip();
+      const basePrefix = folderPath === '/' ? '/' : (folderPath.endsWith('/') ? folderPath : `${folderPath}/`);
+      let addedCount = 0;
+
       for (let i = 0; i < data.files.length; i++) {
         const f = data.files[i];
-        const link = document.createElement('a');
-        link.href = `${API_BASE_URL}/api/docs/file/${encodeURIComponent(f.file_key)}`;
-        link.download = f.file_name;
-        link.target = '_blank';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        await new Promise(r => setTimeout(r, 600)); // Short pause between downloads
+        const fileRes = await fetch(`${API_BASE_URL}/api/docs/file/${encodeURIComponent(f.file_key)}?download=1&_t=${Date.now()}`);
+        if (!fileRes.ok) continue;
+        const cType = fileRes.headers.get('content-type') || '';
+        if (cType.includes('application/json')) continue;
+
+        const arrayBuffer = await fileRes.arrayBuffer();
+        const fFolder = f.folder_path || '/';
+        let relDir = fFolder.startsWith(basePrefix) ? fFolder.slice(basePrefix.length) : '';
+        relDir = relDir.replace(/^\/+/, '');
+        const entryPath = `${relDir}${f.file_name}`;
+        zip.file(entryPath, arrayBuffer);
+        addedCount++;
       }
+
+      if (addedCount === 0) {
+        throw new Error('No downloadable binary files found inside this folder.');
+      }
+
+      const zipBlob = await zip.generateAsync({ type: 'blob' });
+      const folderName = folderPath === '/'
+        ? 'DocStore_All_Files'
+        : folderPath.replace(/\/$/, '').split('/').pop() || 'folder';
+
+      triggerBlobDownload(zipBlob, `${folderName}.zip`);
+      setStatusBanner({ type: 'success', message: `Downloaded "${folderName}.zip" (${addedCount} files).` });
     } catch (err) {
       setStatusBanner({ type: 'error', message: 'Folder download error: ' + err.message });
+    } finally {
+      setTimeout(() => setStatusBanner(null), 5000);
+    }
+  };
+
+  // Open Live Document Editor (only for .txt, .doc, .docx)
+  const handleOpenEditor = async (file) => {
+    if (!isEditableDocument(file?.file_name)) return;
+    setEditingFile(file);
+    setEditorLoading(true);
+    setEditorText('');
+    setEditorInitialHtml('');
+
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}?download=1&_t=${Date.now()}`);
+      if (!res.ok) throw new Error(`Failed to load file (${res.status})`);
+      const cType = res.headers.get('content-type') || '';
+      if (cType.includes('application/json')) {
+        const errData = await res.json();
+        throw new Error(errData.message || 'File content unavailable');
+      }
+
+      if (isEditableTextFile(file.file_name)) {
+        const text = await res.text();
+        setEditorText(text);
+      } else {
+        const buffer = await res.arrayBuffer();
+        const html = await extractWordToHtml(buffer, file.file_name);
+        setEditorInitialHtml(html);
+      }
+    } catch (err) {
+      setStatusBanner({ type: 'error', message: 'Could not open file for editing: ' + err.message });
+      setEditingFile(null);
+      setTimeout(() => setStatusBanner(null), 5000);
+    } finally {
+      setEditorLoading(false);
+    }
+  };
+
+  // Save Live Document Edits back to R2 & Database
+  const handleSaveEditor = async () => {
+    if (!editingFile || editorSaving) return;
+    setEditorSaving(true);
+
+    try {
+      let blob;
+      let contentType;
+
+      if (isEditableTextFile(editingFile.file_name)) {
+        contentType = 'text/plain; charset=utf-8';
+        blob = new Blob([editorText], { type: contentType });
+      } else {
+        const ext = (editingFile.file_name || '').split('.').pop().toLowerCase();
+        if (ext === 'doc') {
+          contentType = 'application/msword';
+          const html = editorContentRef.current ? editorContentRef.current.innerHTML : editorInitialHtml;
+          blob = htmlToWordDocBlob(html, editingFile.file_name);
+        } else {
+          contentType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+          blob = await htmlElementToDocxBlob(editorContentRef.current);
+        }
+      }
+
+      const formData = new FormData();
+      formData.append('file', blob, editingFile.file_name);
+      formData.append('content_type', contentType);
+
+      const res = await fetch(`${API_BASE_URL}/api/docs/file/${encodeURIComponent(editingFile.file_key)}`, {
+        method: 'PUT',
+        body: formData
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to save changes');
+      }
+
+      setStatusBanner({ type: 'success', message: `"${editingFile.file_name}" saved successfully!` });
+      setEditingFile(null);
+      fetchDocStore(currentFolder, searchQuery);
+    } catch (err) {
+      setStatusBanner({ type: 'error', message: 'Save error: ' + err.message });
+    } finally {
+      setEditorSaving(false);
+      setTimeout(() => setStatusBanner(null), 5000);
+    }
+  };
+
+  // Rich-text toolbar command for Word editor
+  const execFormatCmd = (command, value = null) => {
+    if (editorContentRef.current) {
+      editorContentRef.current.focus();
+      document.execCommand(command, false, value);
     }
   };
 
@@ -783,15 +955,28 @@ export default function DocStoreHome({ onBackToDashboard }) {
                           <Eye size={15} />
                         </a>
 
+                        {/* Live Edit Button (ONLY for TXT and Word files) */}
+                        {isEditableDocument(file.file_name) && (
+                          <button
+                            type="button"
+                            className="btn-doc-action"
+                            onClick={() => handleOpenEditor(file)}
+                            title="Edit document live"
+                            style={{ color: '#2563EB', borderColor: '#BFDBFE', background: '#EFF6FF' }}
+                          >
+                            <Edit3 size={15} />
+                          </button>
+                        )}
+
                         {/* Download File */}
-                        <a
-                          href={`${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}`}
-                          download={file.file_name}
+                        <button
+                          type="button"
+                          onClick={() => handleDownloadFile(file)}
                           className="btn-doc-action"
                           title="Download file"
                         >
                           <Download size={15} />
-                        </a>
+                        </button>
 
                         {/* Delete File */}
                         <button
@@ -900,6 +1085,192 @@ export default function DocStoreHome({ onBackToDashboard }) {
                 </button>
               </div>
             </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* 8. Live Document Editor Modal (TXT & Word Files Only) */}
+      {editingFile && createPortal(
+        <div
+          className="wizard-backdrop animate-fade-in"
+          onClick={() => { if (!editorSaving) setEditingFile(null); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100vh',
+            background: 'rgba(15, 23, 42, 0.78)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            zIndex: 1000000,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            className="modal-card animate-scale-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '880px',
+              width: '100%',
+              maxHeight: '90vh',
+              display: 'flex',
+              flexDirection: 'column',
+              background: '#FFFFFF',
+              borderRadius: '16px',
+              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.5)',
+              overflow: 'hidden'
+            }}
+          >
+            {/* Editor Header */}
+            <div className="modal-header" style={{ padding: '14px 20px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <div style={{ background: '#DBEAFE', color: '#2563EB', padding: '8px', borderRadius: '10px', flexShrink: 0 }}>
+                  <Edit3 size={19} />
+                </div>
+                <div style={{ minWidth: 0 }}>
+                  <h3 className="modal-title" style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A', wordBreak: 'break-word' }}>
+                    Live Editor: {editingFile.file_name}
+                  </h3>
+                  <p className="modal-subtitle" style={{ margin: 0, fontSize: '12px', color: '#64748B' }}>
+                    {isEditableTextFile(editingFile.file_name) ? 'Plain Text (.txt)' : 'Word Document'} • Folder: {editingFile.folder_path || '/'}
+                  </p>
+                </div>
+              </div>
+              <button
+                className="wizard-close-btn"
+                onClick={() => { if (!editorSaving) setEditingFile(null); }}
+                disabled={editorSaving}
+                title="Close editor"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            {/* Formatting Toolbar for Word Documents */}
+            {!editorLoading && isEditableWordFile(editingFile.file_name) && (
+              <div style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 20px',
+                borderBottom: '1px solid #E2E8F0',
+                background: '#FFFFFF'
+              }}>
+                <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('bold')} title="Bold">
+                  <Bold size={15} />
+                </button>
+                <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('italic')} title="Italic">
+                  <Italic size={15} />
+                </button>
+                <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('underline')} title="Underline">
+                  <Underline size={15} />
+                </button>
+                <span style={{ width: '1px', height: '20px', background: '#E2E8F0', margin: '0 4px' }} />
+                <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('formatBlock', '<h1>')} title="Heading 1">
+                  <Heading1 size={15} />
+                </button>
+                <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('formatBlock', '<h2>')} title="Heading 2">
+                  <Heading2 size={15} />
+                </button>
+                <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('formatBlock', '<p>')} title="Normal Paragraph" style={{ fontSize: '11px', fontWeight: 700, padding: '0 8px' }}>
+                  P
+                </button>
+                <span style={{ width: '1px', height: '20px', background: '#E2E8F0', margin: '0 4px' }} />
+                <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('insertUnorderedList')} title="Bullet List">
+                  <List size={15} />
+                </button>
+              </div>
+            )}
+
+            {/* Editor Body */}
+            <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', background: '#F1F5F9' }}>
+              {editorLoading ? (
+                <div style={{ textAlign: 'center', padding: '60px 20px', color: '#475569' }}>
+                  <RefreshCw size={28} className="spin" style={{ marginBottom: '10px' }} />
+                  <div style={{ fontWeight: 600 }}>Loading document content...</div>
+                </div>
+              ) : isEditableTextFile(editingFile.file_name) ? (
+                <textarea
+                  value={editorText}
+                  onChange={(e) => setEditorText(e.target.value)}
+                  placeholder="Type your text here..."
+                  style={{
+                    width: '100%',
+                    minHeight: '420px',
+                    padding: '16px',
+                    borderRadius: '10px',
+                    border: '1px solid #CBD5E1',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    fontSize: '14px',
+                    lineHeight: '1.6',
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                    resize: 'vertical',
+                    outline: 'none'
+                  }}
+                />
+              ) : (
+                <div
+                  ref={editorContentRef}
+                  contentEditable
+                  suppressContentEditableWarning
+                  style={{
+                    minHeight: '420px',
+                    padding: '28px 32px',
+                    borderRadius: '10px',
+                    border: '1px solid #CBD5E1',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    fontSize: '14.5px',
+                    lineHeight: '1.65',
+                    fontFamily: 'Calibri, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+                    outline: 'none',
+                    boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                  }}
+                />
+              )}
+            </div>
+
+            {/* Editor Footer */}
+            <div className="modal-footer" style={{
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              padding: '12px 20px',
+              borderTop: '1px solid #E2E8F0',
+              background: '#FFFFFF'
+            }}>
+              <span style={{ fontSize: '12px', color: '#64748B' }}>
+                {isEditableTextFile(editingFile.file_name)
+                  ? `${editorText.length} characters • ${editorText.split(/\r?\n/).length} lines`
+                  : 'Changes will be saved directly to Cloudflare R2'}
+              </span>
+              <div style={{ display: 'flex', gap: '10px' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setEditingFile(null)}
+                  disabled={editorSaving}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="button"
+                  className="btn-primary-coral"
+                  style={{ width: 'auto', padding: '10px 20px', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+                  onClick={handleSaveEditor}
+                  disabled={editorLoading || editorSaving}
+                >
+                  <Save size={15} />
+                  <span>{editorSaving ? 'Saving...' : 'Save Changes'}</span>
+                </button>
+              </div>
+            </div>
           </div>
         </div>,
         document.body

@@ -2713,6 +2713,7 @@ export default {
       if (path.startsWith('/api/docs/file/') && method === 'GET') {
         const rawKey = path.replace('/api/docs/file/', '');
         const fileKey = decodeURIComponent(rawKey);
+        const isDownload = url.searchParams.get('download') === '1' || url.searchParams.get('download') === 'true';
 
         const record = await env.DB.prepare('SELECT * FROM doc_store_files WHERE file_key = ? OR id = ?').bind(fileKey, fileKey).first();
 
@@ -2724,8 +2725,15 @@ export default {
             r2Object.writeHttpMetadata(headers);
             headers.set('etag', r2Object.httpEtag);
             headers.set('Access-Control-Allow-Origin', '*');
-            headers.set('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
-            headers.set('Content-Disposition', `inline; filename="${record?.file_name || 'download'}"`);
+            headers.set('Access-Control-Expose-Headers', 'Content-Disposition');
+            headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
+            const safeName = (record?.file_name || 'download').replace(/"/g, '');
+            headers.set(
+              'Content-Disposition',
+              isDownload
+                ? `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
+                : `inline; filename="${safeName}"`
+            );
             return new Response(r2Object.body, { headers });
           }
         }
@@ -2741,6 +2749,79 @@ export default {
           success: true,
           message: 'File metadata retrieved. To enable binary download, ensure R2 bucket is bound in Cloudflare.',
           data: record
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // Update / Live Edit File Content in R2 & Database
+      if (path.startsWith('/api/docs/file/') && method === 'PUT') {
+        const rawKey = path.replace('/api/docs/file/', '');
+        const fileKey = decodeURIComponent(rawKey);
+
+        const record = await env.DB.prepare('SELECT * FROM doc_store_files WHERE file_key = ? OR id = ?').bind(fileKey, fileKey).first();
+        if (!record) {
+          return new Response(JSON.stringify({ success: false, message: 'File not found in Doc Store' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const reqContentType = request.headers.get('content-type') || '';
+        let fileSize = record.file_size || 0;
+        let newContentType = record.content_type || 'application/octet-stream';
+
+        if (reqContentType.includes('multipart/form-data')) {
+          const formData = await request.formData();
+          const uploadedFile = formData.get('file');
+          if (!uploadedFile || typeof uploadedFile !== 'object') {
+            return new Response(JSON.stringify({ success: false, message: 'No file data provided' }), {
+              status: 400,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
+          }
+          const arrayBuffer = await uploadedFile.arrayBuffer();
+          fileSize = arrayBuffer.byteLength;
+          newContentType = formData.get('content_type')?.toString() || uploadedFile.type || newContentType;
+
+          if (env.DOCS_BUCKET) {
+            await env.DOCS_BUCKET.put(record.file_key, arrayBuffer, {
+              httpMetadata: { contentType: newContentType }
+            });
+          }
+        } else {
+          const body = await request.json();
+          let buffer;
+          if (body.file_data_base64) {
+            buffer = Uint8Array.from(atob(body.file_data_base64), c => c.charCodeAt(0));
+            newContentType = body.content_type || newContentType;
+          } else if (typeof body.content === 'string') {
+            buffer = new TextEncoder().encode(body.content);
+            newContentType = body.content_type || 'text/plain; charset=utf-8';
+          } else {
+            return new Response(JSON.stringify({ success: false, message: 'No content provided' }), {
+              status: 400,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
+          }
+          fileSize = buffer.byteLength;
+
+          if (env.DOCS_BUCKET) {
+            await env.DOCS_BUCKET.put(record.file_key, buffer, {
+              httpMetadata: { contentType: newContentType }
+            });
+          }
+        }
+
+        await env.DB.prepare(
+          'UPDATE doc_store_files SET file_size = ?, content_type = ? WHERE id = ?'
+        ).bind(fileSize, newContentType, record.id).run();
+
+        return new Response(JSON.stringify({
+          success: true,
+          message: `"${record.file_name}" saved successfully!`,
+          file_key: record.file_key,
+          file_size: fileSize
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });

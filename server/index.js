@@ -2301,6 +2301,30 @@ app.get('/api/docs/file/:key(*)', (req, res) => {
   }
 });
 
+// Update / Live Edit file content
+app.put('/api/docs/file/:key(*)', (req, res) => {
+  try {
+    const fileKey = req.params.key;
+    const record = db.prepare('SELECT * FROM doc_store_files WHERE file_key = ? OR id = ?').get(fileKey, fileKey);
+    if (!record) return res.status(404).json({ success: false, message: 'File not found' });
+
+    const { content, file_data_base64, content_type } = req.body || {};
+    let fileSize = record.file_size || 0;
+    if (file_data_base64) {
+      fileSize = Buffer.from(file_data_base64, 'base64').length;
+    } else if (typeof content === 'string') {
+      fileSize = Buffer.byteLength(content, 'utf8');
+    }
+
+    db.prepare('UPDATE doc_store_files SET file_size = ?, content_type = ? WHERE id = ?')
+      .run(fileSize, content_type || record.content_type, record.id);
+
+    res.json({ success: true, message: `"${record.file_name}" saved successfully`, file_size: fileSize });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // Delete file
 app.delete('/api/docs/file/:key(*)', (req, res) => {
   try {
