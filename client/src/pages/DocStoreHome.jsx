@@ -50,6 +50,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
   const [stats, setStats] = useState({ total_files: 0, total_size_bytes: 0, total_folders: 1, r2_active: true });
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [dataTypeFilter, setDataTypeFilter] = useState('all'); // 'all' | 'files' | 'folder'
   const searchTimeoutRef = useRef(null);
   const [isUploading, setIsUploading] = useState(false);
   const [uploadProgressMsg, setUploadProgressMsg] = useState('');
@@ -654,8 +655,44 @@ export default function DocStoreHome({ onBackToDashboard }) {
           </button>
         </div>
 
-        {/* Search Container */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: '1 1 320px', justifyContent: 'flex-end' }}>
+        {/* Data Type Filter & Search Container */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap', flex: '1 1 360px', justifyContent: 'flex-end' }}>
+          {/* Data Type Dropdown Filter */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <label
+              htmlFor="doc-data-type-filter"
+              style={{
+                fontSize: '12.5px',
+                fontWeight: 700,
+                color: '#475569',
+                whiteSpace: 'nowrap'
+              }}
+            >
+              Data Type:
+            </label>
+            <select
+              id="doc-data-type-filter"
+              value={dataTypeFilter}
+              onChange={(e) => setDataTypeFilter(e.target.value)}
+              style={{
+                height: '40px',
+                padding: '0 12px',
+                borderRadius: '10px',
+                border: '1.5px solid #E2E8F0',
+                backgroundColor: '#F8FAFC',
+                color: '#0F172A',
+                fontSize: '13.5px',
+                fontWeight: 600,
+                cursor: 'pointer',
+                outline: 'none'
+              }}
+            >
+              <option value="all">All</option>
+              <option value="files">Files</option>
+              <option value="folder">Folder</option>
+            </select>
+          </div>
+
           <form onSubmit={handleSearchSubmit} className="search-container" style={{ margin: 0, minWidth: '220px', flex: '1 1 240px' }}>
             <Search size={18} className="search-icon" />
             <input
@@ -747,7 +784,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
       </div>
 
       {/* 5. Subfolders Section */}
-      {subfolders.length > 0 && !searchQuery && (
+      {dataTypeFilter !== 'files' && subfolders.length > 0 && !searchQuery && (
         <div className="doc-folders-section" style={{ marginBottom: '18px' }}>
           <div className="doc-section-title">
             <Folder size={17} color="#0D9488" />
@@ -803,14 +840,22 @@ export default function DocStoreHome({ onBackToDashboard }) {
             <p className="empty-title">Loading Doc Store...</p>
             <p className="empty-desc">Connecting to Cloudflare R2 object storage...</p>
           </div>
-        ) : files.length === 0 && subfolders.length === 0 ? (
+        ) : (dataTypeFilter === 'files' ? files.length === 0 : dataTypeFilter === 'folder' ? subfolders.length === 0 : (files.length === 0 && subfolders.length === 0)) ? (
           <div className="table-empty-state">
             <FolderOpen size={48} className="empty-icon" />
-            <p className="empty-title">This folder is empty</p>
+            <p className="empty-title">
+              {dataTypeFilter === 'files'
+                ? 'No files in this folder'
+                : dataTypeFilter === 'folder'
+                  ? 'No folders in this directory'
+                  : 'This folder is empty'}
+            </p>
             <p className="empty-desc">
               {searchQuery
                 ? `No documents match "${searchQuery}". Try a different keyword.`
-                : 'Click "+ Upload Files" or "📁 Upload Folder" above to store files in Cloudflare R2.'}
+                : dataTypeFilter !== 'all'
+                  ? `Switch "Data Type" to "All" or upload new ${dataTypeFilter === 'files' ? 'files' : 'folders'}.`
+                  : 'Click "+ Upload Files" or "📁 Upload Folder" above to store files in Cloudflare R2.'}
             </p>
             <div style={{ display: 'flex', gap: '10px', marginTop: '16px', justifyContent: 'center' }}>
               <button
@@ -839,7 +884,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
               </thead>
               <tbody>
                 {/* 1. Subfolder Rows in Table (Click to open folder) */}
-                {subfolders.map((folderPath) => {
+                {dataTypeFilter !== 'files' && subfolders.map((folderPath) => {
                   const displayName = folderPath.replace(currentFolder, '').replace(/\/$/, '');
                   return (
                     <tr
@@ -909,7 +954,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                 })}
 
                 {/* 2. Files List */}
-                {files.map((file, idx) => (
+                {dataTypeFilter !== 'folder' && files.map((file, idx) => (
                   <tr key={file.id || file.file_key} style={{ background: '#FFFFFF', borderBottom: '1px solid #F1F5F9' }}>
                     <td style={{ color: '#94A3B8', fontWeight: 600 }}>{idx + 1}</td>
                     <td>
