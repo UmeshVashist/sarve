@@ -96,6 +96,9 @@ async function ensureD1Database(db) {
       if (!chatTableCheck) {
         await ensureChatTables(db);
       }
+      try {
+        await db.prepare("ALTER TABLE doc_store_files ADD COLUMN modified_at DATETIME DEFAULT NULL").run();
+      } catch (e) {}
       await ensureIndexes(db);
       isD1Initialized = true;
       return;
@@ -2818,9 +2821,19 @@ export default {
         }
 
         const modifiedAt = new Date().toISOString();
-        await env.DB.prepare(
-          'UPDATE doc_store_files SET file_size = ?, content_type = ?, modified_at = ?, updated_at = ? WHERE id = ?'
-        ).bind(fileSize, newContentType, modifiedAt, modifiedAt, record.id).run();
+        try {
+          await env.DB.prepare(
+            'UPDATE doc_store_files SET file_size = ?, content_type = ?, modified_at = ?, updated_at = ? WHERE id = ?'
+          ).bind(fileSize, newContentType, modifiedAt, modifiedAt, record.id).run();
+        } catch (dbErr) {
+          // Ensure modified_at column exists on existing D1 tables and retry
+          try {
+            await env.DB.prepare("ALTER TABLE doc_store_files ADD COLUMN modified_at DATETIME DEFAULT NULL").run();
+          } catch (e) {}
+          await env.DB.prepare(
+            'UPDATE doc_store_files SET file_size = ?, content_type = ?, modified_at = ?, updated_at = ? WHERE id = ?'
+          ).bind(fileSize, newContentType, modifiedAt, modifiedAt, record.id).run();
+        }
 
         return new Response(JSON.stringify({
           success: true,
