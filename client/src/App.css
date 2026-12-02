@@ -683,7 +683,7 @@ textarea:focus-visible,
 
 .search-input {
   width: 100%;
-  padding: 10px 14px 10px 38px;
+  padding: 10px 36px 10px 38px;
   background: #F1F5F9;
   border: 1.5px solid var(--sarve-gray-200);
   border-radius: var(--radius-md);
@@ -707,14 +707,30 @@ textarea:focus-visible,
   pointer-events: none;
 }
 
-.search-clear-btn {
+.search-clear-btn,
+.btn-clear-search {
   position: absolute;
   right: 10px;
   top: 50%;
   transform: translateY(-50%);
-  background: none;
-  color: var(--sarve-gray-500);
-  padding: 4px;
+  background: #E2E8F0;
+  border: none;
+  border-radius: 50%;
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #475569;
+  cursor: pointer;
+  padding: 0;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.search-clear-btn:hover,
+.btn-clear-search:hover {
+  background: #CBD5E1;
+  color: #0F172A;
 }
 
 /* ================= 4. DATA TABLE ================= */

@@ -705,14 +705,15 @@ export default function DocStoreHome({ onBackToDashboard }) {
             {searchQuery && (
               <button
                 type="button"
-                className="btn-clear-search"
+                className="search-clear-btn"
+                title="Clear search"
                 onClick={() => {
                   if (searchTimeoutRef.current) clearTimeout(searchTimeoutRef.current);
                   setSearchQuery('');
                   fetchDocStore(currentFolder, '');
                 }}
               >
-                <X size={14} />
+                <X size={13} />
               </button>
             )}
           </form>
@@ -869,9 +870,9 @@ export default function DocStoreHome({ onBackToDashboard }) {
             </div>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto', background: '#FFFFFF' }}>
+          <div style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: '420px', background: '#FFFFFF' }}>
             <table className="survey-table" style={{ width: '100%', borderCollapse: 'collapse', background: '#FFFFFF' }}>
-              <thead>
+              <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F8FAFC', boxShadow: '0 1px 0 #E2E8F0' }}>
                 <tr style={{ background: '#F8FAFC', borderBottom: '1.5px solid #E2E8F0' }}>
                   <th style={{ width: '45px' }}>#</th>
                   <th>File Name</th>
