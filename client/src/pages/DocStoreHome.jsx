@@ -6,7 +6,7 @@ import {
   FileSpreadsheet, Trash2, Download, HardDrive,
   Search, ArrowLeft, RefreshCw, ChevronRight, CheckCircle2,
   AlertCircle, X, Plus, FolderOpen, Database, Eye, ArrowUpLeft,
-  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2
+  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 import {
@@ -78,6 +78,12 @@ export default function DocStoreHome({ onBackToDashboard }) {
   const [isNewFolderModalOpen, setIsNewFolderModalOpen] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
 
+  // Rename File / Folder Modal
+  const [renameTarget, setRenameTarget] = useState(null); // { type: 'file'|'folder', item, currentName }
+  const [renameValue, setRenameValue] = useState('');
+  const [renaming, setRenaming] = useState(false);
+  const renameInputRef = useRef(null);
+
   // Live Document Editor Modal (only for .txt, .doc, .docx)
   const [editingFile, setEditingFile] = useState(null);
   const [editorLoading, setEditorLoading] = useState(false);
@@ -95,13 +101,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (editingFile && !editorSaving) setEditingFile(null);
+        if (renameTarget && !renaming) setRenameTarget(null);
+        else if (editingFile && !editorSaving) setEditingFile(null);
         else if (isNewFolderModalOpen) setIsNewFolderModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewFolderModalOpen, editingFile, editorSaving]);
+  }, [isNewFolderModalOpen, editingFile, editorSaving, renameTarget, renaming]);
 
   // Populate contentEditable editor when Word HTML loads
   useEffect(() => {
@@ -517,6 +524,67 @@ export default function DocStoreHome({ onBackToDashboard }) {
     }
   };
 
+  // Open Rename Modal for File or Folder
+  const openRenameModal = (type, item, currentName) => {
+    setRenameTarget({ type, item, currentName });
+    setRenameValue(currentName || '');
+    setTimeout(() => {
+      if (renameInputRef.current) {
+        renameInputRef.current.focus();
+        renameInputRef.current.select();
+      }
+    }, 60);
+  };
+
+  // Submit Rename for File or Folder
+  const handleRenameSubmit = async (e) => {
+    e.preventDefault();
+    if (!renameTarget || renaming) return;
+    const cleanNew = renameValue.replace(/[\/\\]/g, '').trim();
+    if (!cleanNew) return;
+
+    if (cleanNew === renameTarget.currentName) {
+      setRenameTarget(null);
+      return;
+    }
+
+    setRenaming(true);
+    try {
+      const isFile = renameTarget.type === 'file';
+      const url = isFile
+        ? `${API_BASE_URL}/api/docs/file/rename`
+        : `${API_BASE_URL}/api/docs/folder/rename`;
+      const payload = isFile
+        ? { file_key: renameTarget.item.file_key, new_name: cleanNew }
+        : { folder_path: renameTarget.item, new_name: cleanNew };
+
+      const res = await fetch(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Rename failed');
+      }
+
+      setStatusBanner({ type: 'success', message: data.message || `Renamed to "${cleanNew}" successfully!` });
+      const wasCurrentFolder = !isFile && renameTarget.item === currentFolder;
+      setRenameTarget(null);
+
+      if (wasCurrentFolder && data.new_folder_path) {
+        setCurrentFolder(data.new_folder_path);
+      } else {
+        fetchDocStore(currentFolder, searchQuery);
+      }
+    } catch (err) {
+      setStatusBanner({ type: 'error', message: 'Rename error: ' + err.message });
+    } finally {
+      setRenaming(false);
+      setTimeout(() => setStatusBanner(null), 5000);
+    }
+  };
+
   // Navigate to Parent Directory
   const handleGoUp = () => {
     if (currentFolder === '/') return;
@@ -788,6 +856,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
               <span>Download Folder</span>
             </button>
             <button
+              className="btn-folder-action"
+              onClick={() => openRenameModal('folder', currentFolder, folderParts[folderParts.length - 1] || '')}
+              title="Rename current folder"
+            >
+              <Pencil size={14} />
+              <span>Rename Folder</span>
+            </button>
+            <button
               className="btn-folder-action delete"
               onClick={() => {
                 handleDeleteFolder(currentFolder);
@@ -827,8 +903,15 @@ export default function DocStoreHome({ onBackToDashboard }) {
                     <span className="folder-meta">Subdirectory</span>
                   </div>
 
-                  {/* Actions for folder: Download & Delete */}
+                  {/* Actions for folder: Rename, Download & Delete */}
                   <div className="folder-card-actions" onClick={(e) => e.stopPropagation()}>
+                    <button
+                      className="btn-folder-mini-action"
+                      onClick={() => openRenameModal('folder', folderPath, displayName)}
+                      title={`Rename folder "${displayName}"`}
+                    >
+                      <Pencil size={13} />
+                    </button>
                     <button
                       className="btn-folder-mini-action"
                       onClick={() => handleDownloadFolder(folderPath)}
@@ -956,6 +1039,13 @@ export default function DocStoreHome({ onBackToDashboard }) {
                           </button>
                           <button
                             className="btn-doc-action"
+                            onClick={() => openRenameModal('folder', folderPath, displayName)}
+                            title={`Rename folder "${displayName}"`}
+                          >
+                            <Pencil size={15} color="#D97706" />
+                          </button>
+                          <button
+                            className="btn-doc-action"
                             onClick={() => handleDownloadFolder(folderPath)}
                             title={`Download all files in "${displayName}"`}
                           >
@@ -1038,6 +1128,16 @@ export default function DocStoreHome({ onBackToDashboard }) {
                             <Edit3 size={15} />
                           </button>
                         )}
+
+                        {/* Rename File */}
+                        <button
+                          type="button"
+                          onClick={() => openRenameModal('file', file, file.file_name)}
+                          className="btn-doc-action"
+                          title="Rename file"
+                        >
+                          <Pencil size={15} color="#D97706" />
+                        </button>
 
                         {/* Download File */}
                         <button
@@ -1342,6 +1442,104 @@ export default function DocStoreHome({ onBackToDashboard }) {
                 </button>
               </div>
             </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* 9. Rename File / Folder Modal */}
+      {renameTarget && createPortal(
+        <div
+          className="wizard-backdrop animate-fade-in"
+          onClick={() => { if (!renaming) setRenameTarget(null); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100vh',
+            background: 'rgba(15, 23, 42, 0.75)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            zIndex: 1000001,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            className="modal-card animate-scale-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '440px',
+              width: '100%',
+              margin: 'auto',
+              background: '#FFFFFF',
+              borderRadius: '16px',
+              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.45)',
+              overflow: 'hidden'
+            }}
+          >
+            <div className="modal-header">
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ background: '#FEF3C7', color: '#D97706', padding: '8px', borderRadius: '10px' }}>
+                  <Pencil size={19} />
+                </div>
+                <div>
+                  <h3 className="modal-title">
+                    {renameTarget.type === 'folder' ? 'Rename Folder' : 'Rename File'}
+                  </h3>
+                  <p className="modal-subtitle" style={{ wordBreak: 'break-word' }}>
+                    Current: {renameTarget.currentName}
+                  </p>
+                </div>
+              </div>
+              <button
+                className="wizard-close-btn"
+                onClick={() => { if (!renaming) setRenameTarget(null); }}
+                disabled={renaming}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleRenameSubmit}>
+              <div className="modal-body" style={{ padding: '20px 24px' }}>
+                <label className="form-label" style={{ fontWeight: 600, color: '#334155', marginBottom: '8px', display: 'block' }}>
+                  New {renameTarget.type === 'folder' ? 'Folder' : 'File'} Name *
+                </label>
+                <input
+                  ref={renameInputRef}
+                  type="text"
+                  className="form-control"
+                  style={{ paddingLeft: '14px' }}
+                  placeholder={renameTarget.type === 'folder' ? 'Enter new folder name' : 'Enter new file name'}
+                  value={renameValue}
+                  onChange={(e) => setRenameValue(e.target.value)}
+                  disabled={renaming}
+                  required
+                />
+              </div>
+
+              <div className="modal-footer" style={{ display: 'flex', justifyContent: 'flex-end', gap: '10px', padding: '16px 24px' }}>
+                <button
+                  type="button"
+                  className="btn-secondary"
+                  onClick={() => setRenameTarget(null)}
+                  disabled={renaming}
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  className="btn-primary-coral"
+                  style={{ width: 'auto', padding: '10px 20px' }}
+                  disabled={renaming || !renameValue.trim()}
+                >
+                  {renaming ? 'Renaming...' : 'Save Name'}
+                </button>
+              </div>
+            </form>
           </div>
         </div>,
         document.body

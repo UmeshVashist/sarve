@@ -2301,6 +2301,63 @@ app.get('/api/docs/file/:key(*)', (req, res) => {
   }
 });
 
+// Rename File
+app.put('/api/docs/file/rename', (req, res) => {
+  try {
+    const { file_key, new_name } = req.body || {};
+    const cleanName = String(new_name || '').replace(/[\/\\]/g, '').trim();
+    if (!cleanName) return res.status(400).json({ success: false, message: 'Valid file name is required' });
+
+    const record = db.prepare('SELECT * FROM doc_store_files WHERE file_key = ? OR id = ?').get(file_key, file_key);
+    if (!record) return res.status(404).json({ success: false, message: 'File not found' });
+
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE doc_store_files SET file_name = ?, updated_at = ? WHERE id = ?').run(cleanName, nowIso, record.id);
+    res.json({ success: true, message: `Renamed to "${cleanName}" successfully`, file_name: cleanName });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Rename Folder
+app.put('/api/docs/folder/rename', (req, res) => {
+  try {
+    const { folder_path, new_name } = req.body || {};
+    const oldFolder = folder_path ? (folder_path.endsWith('/') ? folder_path : `${folder_path}/`) : '';
+    if (!oldFolder || oldFolder === '/') return res.status(400).json({ success: false, message: 'Cannot rename root folder' });
+
+    const cleanName = String(new_name || '').replace(/[\/\\]/g, '').trim();
+    if (!cleanName) return res.status(400).json({ success: false, message: 'Valid folder name is required' });
+
+    const parts = oldFolder.replace(/^\/|\/$/g, '').split('/').filter(Boolean);
+    parts.pop();
+    const parentPrefix = parts.length > 0 ? `/${parts.join('/')}/` : '/';
+    const newFolder = `${parentPrefix}${cleanName}/`;
+
+    if (oldFolder === newFolder) {
+      return res.json({ success: true, message: 'Folder name unchanged', new_folder_path: newFolder });
+    }
+
+    const existing = db.prepare('SELECT id FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ? LIMIT 1').get(newFolder, `${newFolder}%`);
+    if (existing) return res.status(400).json({ success: false, message: `Folder "${cleanName}" already exists` });
+
+    const rows = db.prepare('SELECT id, file_name, folder_path FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ?').all(oldFolder, `${oldFolder}%`);
+    const nowIso = new Date().toISOString();
+    for (const row of rows) {
+      const updatedFolderPath = `${newFolder}${row.folder_path.slice(oldFolder.length)}`;
+      if (row.file_name === '.keep') {
+        const newKeepKey = `${updatedFolderPath.replace(/^\/|\/$/g, '')}/.keep`;
+        db.prepare('UPDATE doc_store_files SET folder_path = ?, file_key = ?, updated_at = ? WHERE id = ?').run(updatedFolderPath, newKeepKey, nowIso, row.id);
+      } else {
+        db.prepare('UPDATE doc_store_files SET folder_path = ?, updated_at = ? WHERE id = ?').run(updatedFolderPath, nowIso, row.id);
+      }
+    }
+    res.json({ success: true, message: `Folder renamed to "${cleanName}" successfully`, new_folder_path: newFolder });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // Update / Live Edit file content
 app.put('/api/docs/file/:key(*)', (req, res) => {
   try {

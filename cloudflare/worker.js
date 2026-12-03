@@ -2761,6 +2761,107 @@ export default {
         });
       }
 
+      // Rename File
+      if (path === '/api/docs/file/rename' && method === 'PUT') {
+        const { file_key, new_name } = await request.json();
+        const cleanName = String(new_name || '').replace(/[\/\\]/g, '').trim();
+        if (!cleanName) {
+          return new Response(JSON.stringify({ success: false, message: 'Valid file name is required' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const record = await env.DB.prepare('SELECT * FROM doc_store_files WHERE file_key = ? OR id = ?').bind(file_key, file_key).first();
+        if (!record) {
+          return new Response(JSON.stringify({ success: false, message: 'File not found in Doc Store' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare('UPDATE doc_store_files SET file_name = ?, updated_at = ? WHERE id = ?')
+          .bind(cleanName, nowIso, record.id).run();
+
+        return new Response(JSON.stringify({
+          success: true,
+          message: `Renamed to "${cleanName}" successfully!`,
+          file_key: record.file_key,
+          file_name: cleanName
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // Rename Folder (updates folder_path for folder & all nested files/subfolders)
+      if (path === '/api/docs/folder/rename' && method === 'PUT') {
+        const { folder_path, new_name } = await request.json();
+        const oldFolder = folder_path ? (folder_path.endsWith('/') ? folder_path : `${folder_path}/`) : '';
+        if (!oldFolder || oldFolder === '/') {
+          return new Response(JSON.stringify({ success: false, message: 'Cannot rename root folder' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const cleanName = String(new_name || '').replace(/[\/\\]/g, '').trim();
+        if (!cleanName) {
+          return new Response(JSON.stringify({ success: false, message: 'Valid folder name is required' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const parts = oldFolder.replace(/^\/|\/$/g, '').split('/').filter(Boolean);
+        parts.pop();
+        const parentPrefix = parts.length > 0 ? `/${parts.join('/')}/` : '/';
+        const newFolder = `${parentPrefix}${cleanName}/`;
+
+        if (oldFolder === newFolder) {
+          return new Response(JSON.stringify({ success: true, message: 'Folder name unchanged', new_folder_path: newFolder }), {
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const existingTarget = await env.DB.prepare(
+          'SELECT id FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ? LIMIT 1'
+        ).bind(newFolder, `${newFolder}%`).first();
+
+        if (existingTarget) {
+          return new Response(JSON.stringify({ success: false, message: `Folder "${cleanName}" already exists in this directory` }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const rows = await env.DB.prepare(
+          'SELECT id, file_name, file_key, folder_path FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ?'
+        ).bind(oldFolder, `${oldFolder}%`).all();
+
+        const nowIso = new Date().toISOString();
+        for (const row of (rows.results || [])) {
+          const updatedFolderPath = `${newFolder}${row.folder_path.slice(oldFolder.length)}`;
+          if (row.file_name === '.keep') {
+            const newKeepKey = `${updatedFolderPath.replace(/^\/|\/$/g, '')}/.keep`;
+            await env.DB.prepare('UPDATE doc_store_files SET folder_path = ?, file_key = ?, updated_at = ? WHERE id = ?')
+              .bind(updatedFolderPath, newKeepKey, nowIso, row.id).run();
+          } else {
+            await env.DB.prepare('UPDATE doc_store_files SET folder_path = ?, updated_at = ? WHERE id = ?')
+              .bind(updatedFolderPath, nowIso, row.id).run();
+          }
+        }
+
+        return new Response(JSON.stringify({
+          success: true,
+          message: `Folder renamed to "${cleanName}" successfully!`,
+          old_folder_path: oldFolder,
+          new_folder_path: newFolder
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
       // Update / Live Edit File Content in R2 & Database
       if (path.startsWith('/api/docs/file/') && method === 'PUT') {
         const rawKey = path.replace('/api/docs/file/', '');
