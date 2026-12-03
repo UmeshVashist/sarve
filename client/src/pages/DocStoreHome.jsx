@@ -6,7 +6,7 @@ import {
   FileSpreadsheet, Trash2, Download, HardDrive,
   Search, ArrowLeft, RefreshCw, ChevronRight, CheckCircle2,
   AlertCircle, X, Plus, FolderOpen, Database, Eye, ArrowUpLeft,
-  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil
+  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil, FilePlus
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 import {
@@ -84,6 +84,15 @@ export default function DocStoreHome({ onBackToDashboard }) {
   const [renaming, setRenaming] = useState(false);
   const renameInputRef = useRef(null);
 
+  // Create Live Document Modal (.txt or .docx)
+  const [isCreateDocModalOpen, setIsCreateDocModalOpen] = useState(false);
+  const [createDocName, setCreateDocName] = useState('');
+  const [createDocType, setCreateDocType] = useState('txt'); // 'txt' | 'docx'
+  const [createDocText, setCreateDocText] = useState('');
+  const [createDocSaving, setCreateDocSaving] = useState(false);
+  const createDocNameRef = useRef(null);
+  const createDocEditorRef = useRef(null);
+
   // Live Document Editor Modal (only for .txt, .doc, .docx)
   const [editingFile, setEditingFile] = useState(null);
   const [editorLoading, setEditorLoading] = useState(false);
@@ -102,13 +111,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (renameTarget && !renaming) setRenameTarget(null);
+        else if (isCreateDocModalOpen && !createDocSaving) setIsCreateDocModalOpen(false);
         else if (editingFile && !editorSaving) setEditingFile(null);
         else if (isNewFolderModalOpen) setIsNewFolderModalOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewFolderModalOpen, editingFile, editorSaving, renameTarget, renaming]);
+  }, [isNewFolderModalOpen, editingFile, editorSaving, renameTarget, renaming, isCreateDocModalOpen, createDocSaving]);
 
   // Populate contentEditable editor when Word HTML loads
   useEffect(() => {
@@ -517,10 +527,70 @@ export default function DocStoreHome({ onBackToDashboard }) {
   };
 
   // Rich-text toolbar command for Word editor
-  const execFormatCmd = (command, value = null) => {
-    if (editorContentRef.current) {
-      editorContentRef.current.focus();
+  const execFormatCmd = (command, value = null, targetRef = editorContentRef) => {
+    if (targetRef.current) {
+      targetRef.current.focus();
       document.execCommand(command, false, value);
+    }
+  };
+
+  // Open Create Live Document Modal
+  const openCreateDocModal = () => {
+    setCreateDocName('');
+    setCreateDocType('txt');
+    setCreateDocText('');
+    setIsCreateDocModalOpen(true);
+    setTimeout(() => {
+      if (createDocEditorRef.current) {
+        createDocEditorRef.current.innerHTML = '<p><br></p>';
+      }
+      createDocNameRef.current?.focus();
+    }, 60);
+  };
+
+  // Create & Upload Live TXT / Word (.docx) Document
+  const handleCreateLiveDoc = async (e) => {
+    e.preventDefault();
+    if (createDocSaving) return;
+
+    const rawName = createDocName.replace(/[\/\\]/g, '').trim();
+    if (!rawName) return;
+
+    const expectedExt = createDocType === 'docx' ? '.docx' : '.txt';
+    const baseName = rawName.replace(/\.(txt|docx|doc)$/i, '');
+    const finalFileName = `${baseName}${expectedExt}`;
+
+    setCreateDocSaving(true);
+    try {
+      let blob;
+      if (createDocType === 'txt') {
+        blob = new Blob([createDocText], { type: 'text/plain; charset=utf-8' });
+      } else {
+        blob = await htmlElementToDocxBlob(createDocEditorRef.current);
+      }
+
+      const formData = new FormData();
+      formData.append('folder_path', currentFolder);
+      formData.append('files', blob, finalFileName);
+
+      const res = await fetch(`${API_BASE_URL}/api/docs/upload`, {
+        method: 'POST',
+        body: formData
+      });
+      const data = await res.json();
+
+      if (!res.ok || !data.success) {
+        throw new Error(data.message || 'Failed to create document');
+      }
+
+      setStatusBanner({ type: 'success', message: `"${finalFileName}" created and saved to Cloudflare R2!` });
+      setIsCreateDocModalOpen(false);
+      fetchDocStore(currentFolder, searchQuery);
+    } catch (err) {
+      setStatusBanner({ type: 'error', message: 'Create document error: ' + err.message });
+    } finally {
+      setCreateDocSaving(false);
+      setTimeout(() => setStatusBanner(null), 5000);
     }
   };
 
@@ -738,6 +808,17 @@ export default function DocStoreHome({ onBackToDashboard }) {
           >
             <Plus size={17} />
             <span>New Folder</span>
+          </button>
+
+          {/* Create Live Document (.txt / .docx) */}
+          <button
+            className="btn-case-types"
+            onClick={openCreateDocModal}
+            style={{ background: '#059669', borderColor: '#047857', color: '#FFFFFF' }}
+            title="Create a new live TXT or Word (.docx) document"
+          >
+            <FilePlus size={17} />
+            <span>Create Doc</span>
           </button>
         </div>
 
@@ -1538,6 +1619,232 @@ export default function DocStoreHome({ onBackToDashboard }) {
                 >
                   {renaming ? 'Renaming...' : 'Save Name'}
                 </button>
+              </div>
+            </form>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {/* 10. Create Live Document Modal (TXT or Word .docx) */}
+      {isCreateDocModalOpen && createPortal(
+        <div
+          className="wizard-backdrop animate-fade-in"
+          onClick={() => { if (!createDocSaving) setIsCreateDocModalOpen(false); }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            width: '100vw',
+            height: '100vh',
+            background: 'rgba(15, 23, 42, 0.78)',
+            backdropFilter: 'blur(8px)',
+            WebkitBackdropFilter: 'blur(8px)',
+            zIndex: 1000002,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+        >
+          <div
+            className="modal-card animate-scale-up"
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              maxWidth: '880px',
+              width: '100%',
+              maxHeight: '92vh',
+              display: 'flex',
+              flexDirection: 'column',
+              background: '#FFFFFF',
+              borderRadius: '16px',
+              boxShadow: '0 25px 60px -15px rgba(0, 0, 0, 0.5)',
+              overflow: 'hidden'
+            }}
+          >
+            {/* Header */}
+            <div className="modal-header" style={{ padding: '14px 20px', borderBottom: '1px solid #E2E8F0', background: '#F8FAFC' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                <div style={{ background: '#D1FAE5', color: '#059669', padding: '8px', borderRadius: '10px' }}>
+                  <FilePlus size={19} />
+                </div>
+                <div>
+                  <h3 className="modal-title" style={{ margin: 0, fontSize: '16px', fontWeight: 800, color: '#0F172A' }}>
+                    Create Live Document
+                  </h3>
+                  <p className="modal-subtitle" style={{ margin: 0, fontSize: '12px', color: '#64748B' }}>
+                    Folder: {currentFolder} • Create TXT or Word (.docx) file directly
+                  </p>
+                </div>
+              </div>
+              <button
+                className="wizard-close-btn"
+                onClick={() => { if (!createDocSaving) setIsCreateDocModalOpen(false); }}
+                disabled={createDocSaving}
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <form onSubmit={handleCreateLiveDoc} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+              {/* Document Name & Type Selector */}
+              <div style={{
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: '12px',
+                padding: '14px 20px',
+                borderBottom: '1px solid #E2E8F0',
+                background: '#FFFFFF',
+                alignItems: 'flex-end'
+              }}>
+                <div style={{ flex: '1 1 260px' }}>
+                  <label className="form-label" style={{ fontWeight: 700, fontSize: '12.5px', color: '#334155', marginBottom: '5px', display: 'block' }}>
+                    Document Name *
+                  </label>
+                  <input
+                    ref={createDocNameRef}
+                    type="text"
+                    className="form-control"
+                    style={{ paddingLeft: '12px' }}
+                    placeholder={createDocType === 'txt' ? 'e.g. Case Notes' : 'e.g. Legal Draft'}
+                    value={createDocName}
+                    onChange={(e) => setCreateDocName(e.target.value)}
+                    disabled={createDocSaving}
+                    required
+                  />
+                </div>
+
+                <div style={{ flex: '0 0 210px' }}>
+                  <label className="form-label" style={{ fontWeight: 700, fontSize: '12.5px', color: '#334155', marginBottom: '5px', display: 'block' }}>
+                    File Format
+                  </label>
+                  <select
+                    className="form-control"
+                    value={createDocType}
+                    onChange={(e) => setCreateDocType(e.target.value)}
+                    disabled={createDocSaving}
+                    style={{ fontWeight: 600, cursor: 'pointer' }}
+                  >
+                    <option value="txt">Plain Text (.txt)</option>
+                    <option value="docx">Word Document (.docx)</option>
+                  </select>
+                </div>
+              </div>
+
+              {/* Formatting Toolbar for Word (.docx) */}
+              {createDocType === 'docx' && (
+                <div style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: '6px',
+                  padding: '8px 20px',
+                  borderBottom: '1px solid #E2E8F0',
+                  background: '#F8FAFC'
+                }}>
+                  <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('bold', null, createDocEditorRef)} title="Bold">
+                    <Bold size={15} />
+                  </button>
+                  <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('italic', null, createDocEditorRef)} title="Italic">
+                    <Italic size={15} />
+                  </button>
+                  <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('underline', null, createDocEditorRef)} title="Underline">
+                    <Underline size={15} />
+                  </button>
+                  <span style={{ width: '1px', height: '20px', background: '#E2E8F0', margin: '0 4px' }} />
+                  <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('formatBlock', '<h1>', createDocEditorRef)} title="Heading 1">
+                    <Heading1 size={15} />
+                  </button>
+                  <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('formatBlock', '<h2>', createDocEditorRef)} title="Heading 2">
+                    <Heading2 size={15} />
+                  </button>
+                  <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('formatBlock', '<p>', createDocEditorRef)} title="Normal Paragraph" style={{ fontSize: '11px', fontWeight: 700, padding: '0 8px' }}>
+                    P
+                  </button>
+                  <span style={{ width: '1px', height: '20px', background: '#E2E8F0', margin: '0 4px' }} />
+                  <button type="button" className="btn-doc-action" onClick={() => execFormatCmd('insertUnorderedList', null, createDocEditorRef)} title="Bullet List">
+                    <List size={15} />
+                  </button>
+                </div>
+              )}
+
+              {/* Live Editor Area */}
+              <div style={{ flex: 1, overflowY: 'auto', padding: '16px 20px', background: '#F1F5F9' }}>
+                {createDocType === 'txt' ? (
+                  <textarea
+                    value={createDocText}
+                    onChange={(e) => setCreateDocText(e.target.value)}
+                    placeholder="Start typing your text document here..."
+                    disabled={createDocSaving}
+                    style={{
+                      width: '100%',
+                      minHeight: '340px',
+                      padding: '16px',
+                      borderRadius: '10px',
+                      border: '1px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      color: '#0F172A',
+                      fontSize: '14px',
+                      lineHeight: '1.6',
+                      fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                      resize: 'vertical',
+                      outline: 'none'
+                    }}
+                  />
+                ) : (
+                  <div
+                    ref={createDocEditorRef}
+                    contentEditable={!createDocSaving}
+                    suppressContentEditableWarning
+                    style={{
+                      minHeight: '340px',
+                      padding: '28px 32px',
+                      borderRadius: '10px',
+                      border: '1px solid #CBD5E1',
+                      background: '#FFFFFF',
+                      color: '#0F172A',
+                      fontSize: '14.5px',
+                      lineHeight: '1.65',
+                      fontFamily: 'Calibri, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+                      outline: 'none',
+                      boxShadow: '0 1px 3px rgba(0,0,0,0.06)'
+                    }}
+                  />
+                )}
+              </div>
+
+              {/* Footer */}
+              <div className="modal-footer" style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                padding: '12px 20px',
+                borderTop: '1px solid #E2E8F0',
+                background: '#FFFFFF'
+              }}>
+                <span style={{ fontSize: '12px', color: '#64748B' }}>
+                  {createDocName.trim()
+                    ? `Will save as: ${createDocName.replace(/[\/\\]/g, '').trim().replace(/\.(txt|docx|doc)$/i, '')}.${createDocType}`
+                    : `Format: .${createDocType}`}
+                </span>
+                <div style={{ display: 'flex', gap: '10px' }}>
+                  <button
+                    type="button"
+                    className="btn-secondary"
+                    onClick={() => setIsCreateDocModalOpen(false)}
+                    disabled={createDocSaving}
+                  >
+                    Cancel
+                  </button>
+                  <button
+                    type="submit"
+                    className="btn-primary-coral"
+                    style={{ width: 'auto', padding: '10px 20px', display: 'inline-flex', alignItems: 'center', gap: '6px', background: '#059669' }}
+                    disabled={createDocSaving || !createDocName.trim()}
+                  >
+                    <Save size={15} />
+                    <span>{createDocSaving ? 'Creating...' : 'Create & Save'}</span>
+                  </button>
+                </div>
               </div>
             </form>
           </div>
