@@ -213,18 +213,18 @@ export default function OpsHome({ onBackToDashboard }) {
         </button>
 
         <button
-          className="btn-refresh-nav"
+          className="btn-back-nav"
           onClick={fetchTasks}
           disabled={loading}
           title="Refresh OPS data"
         >
-          <RefreshCw size={15} className={loading ? 'animate-spin' : ''} />
+          <RefreshCw size={15} className={loading ? 'spin' : ''} />
           <span>Refresh</span>
         </button>
       </div>
 
       {/* 2. Stats Summary Cards */}
-      <div className="doc-stats-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))' }}>
+      <div className="stats-banner">
         <div className="stat-card">
           <div className="stat-icon blue">
             <ClipboardList size={22} />
@@ -246,7 +246,7 @@ export default function OpsHome({ onBackToDashboard }) {
         </div>
 
         <div className="stat-card">
-          <div className="stat-icon teal">
+          <div className="stat-icon blue" style={{ background: '#DCFCE7', color: '#16A34A' }}>
             <CheckCircle2 size={22} />
           </div>
           <div>
@@ -335,23 +335,25 @@ export default function OpsHome({ onBackToDashboard }) {
       </div>
 
       {/* 4. OPS Data Table */}
-      <div className="table-wrapper" style={{ background: '#FFFFFF', borderRadius: '18px', border: '1px solid #E2E8F0', boxShadow: '0 4px 14px rgba(0,0,0,0.06)', overflow: 'hidden', marginTop: '16px' }}>
+      <div style={{ background: '#FFFFFF', borderRadius: '18px', border: '1px solid #E2E8F0', boxShadow: '0 4px 14px rgba(0,0,0,0.06)', overflow: 'hidden', marginTop: '16px' }}>
         {loading ? (
-          <div className="table-empty-state">
-            <RefreshCw size={36} className="animate-spin empty-icon" />
-            <p className="empty-title">Loading OPS Data...</p>
+          <div style={{ textAlign: 'center', padding: '48px 24px', color: '#64748B' }}>
+            <RefreshCw size={28} className="spin" style={{ margin: '0 auto 10px', display: 'block' }} />
+            <div style={{ fontWeight: 600, fontSize: '14px' }}>Loading OPS Data...</div>
           </div>
         ) : filteredTasks.length === 0 ? (
-          <div className="table-empty-state">
-            <ClipboardList size={48} className="empty-icon" />
-            <p className="empty-title">No OPS tasks found</p>
-            <p className="empty-desc">
+          <div style={{ textAlign: 'center', padding: '48px 24px', color: '#64748B' }}>
+            <ClipboardList size={42} color="#CBD5E1" style={{ margin: '0 auto 12px', display: 'block' }} />
+            <div style={{ fontWeight: 700, fontSize: '16px', color: '#334155', marginBottom: '6px' }}>
+              No OPS tasks found
+            </div>
+            <div style={{ fontSize: '13.5px', color: '#64748B' }}>
               {searchQuery
                 ? `No OPS entry matches title "${searchQuery}".`
                 : statusFilter !== 'all'
                   ? `No ${statusFilter} tasks found.`
                   : 'Click "+ Add Data" above to add your first Title & Work entry.'}
-            </p>
+            </div>
           </div>
         ) : (
           <div style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: '460px', background: '#FFFFFF' }}>
