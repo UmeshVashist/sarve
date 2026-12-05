@@ -65,6 +65,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
   const [currentFolder, setCurrentFolder] = useState('/');
   const [subfolders, setSubfolders] = useState([]);
   const [files, setFiles] = useState([]);
+  const [selectedFileKeys, setSelectedFileKeys] = useState([]);
   const [stats, setStats] = useState({ total_files: 0, total_size_bytes: 0, total_folders: 1, r2_active: true });
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -177,8 +178,22 @@ export default function DocStoreHome({ onBackToDashboard }) {
   };
 
   useEffect(() => {
+    setSelectedFileKeys([]);
     fetchDocStore(currentFolder, searchQuery);
   }, [currentFolder]);
+
+  const toggleFileSelection = (fileKey) => {
+    setSelectedFileKeys((prev) =>
+      prev.includes(fileKey) ? prev.filter((k) => k !== fileKey) : [...prev, fileKey]
+    );
+  };
+
+  const toggleSelectAllFiles = () => {
+    if (files.length === 0) return;
+    const allKeys = files.map((f) => f.file_key);
+    const allSelected = allKeys.every((k) => selectedFileKeys.includes(k));
+    setSelectedFileKeys(allSelected ? [] : allKeys);
+  };
 
   // Handle Search Input
   const handleSearchChange = (e) => {
@@ -1056,6 +1071,17 @@ export default function DocStoreHome({ onBackToDashboard }) {
             <table className="survey-table" style={{ width: '100%', borderCollapse: 'collapse', background: '#FFFFFF' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F8FAFC', boxShadow: '0 1px 0 #E2E8F0' }}>
                 <tr style={{ background: '#F8FAFC', borderBottom: '1.5px solid #E2E8F0' }}>
+                  <th style={{ width: '40px', textAlign: 'center' }}>
+                    {dataTypeFilter !== 'folder' && files.length > 0 && (
+                      <input
+                        type="checkbox"
+                        checked={files.length > 0 && files.every((f) => selectedFileKeys.includes(f.file_key))}
+                        onChange={toggleSelectAllFiles}
+                        title="Select / Deselect all files"
+                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#2563EB' }}
+                      />
+                    )}
+                  </th>
                   <th style={{ width: '45px' }}>#</th>
                   <th>File Name</th>
                   <th>Directory Path</th>
@@ -1078,6 +1104,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                       className="folder-table-row"
                       title={`Click to open folder: ${displayName}`}
                     >
+                      <td style={{ width: '40px' }}></td>
                       <td style={{ textAlign: 'center' }}>
                         <Folder size={17} color="#0D9488" />
                       </td>
@@ -1146,8 +1173,19 @@ export default function DocStoreHome({ onBackToDashboard }) {
                 })}
 
                 {/* 2. Files List */}
-                {dataTypeFilter !== 'folder' && files.map((file, idx) => (
-                  <tr key={file.id || file.file_key} style={{ background: '#FFFFFF', borderBottom: '1px solid #F1F5F9' }}>
+                {dataTypeFilter !== 'folder' && files.map((file, idx) => {
+                  const isChecked = selectedFileKeys.includes(file.file_key);
+                  return (
+                  <tr key={file.id || file.file_key} style={{ background: isChecked ? '#EFF6FF' : '#FFFFFF', borderBottom: '1px solid #F1F5F9' }}>
+                    <td style={{ width: '40px', textAlign: 'center' }}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        onChange={() => toggleFileSelection(file.file_key)}
+                        title={`Select ${file.file_name}`}
+                        style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#2563EB' }}
+                      />
+                    </td>
                     <td style={{ color: '#94A3B8', fontWeight: 600 }}>{idx + 1}</td>
                     <td>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -1241,7 +1279,8 @@ export default function DocStoreHome({ onBackToDashboard }) {
                       </div>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>
