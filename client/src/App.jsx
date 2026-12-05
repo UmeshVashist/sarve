@@ -16,6 +16,7 @@ const WorkRoleHome = lazyWithRetry(() => import('./pages/WorkRoleHome'));
 const DocStoreHome = lazyWithRetry(() => import('./pages/DocStoreHome'));
 const PassMsHome = lazyWithRetry(() => import('./pages/PassMsHome'));
 const OneToOneChatHome = lazyWithRetry(() => import('./pages/OneToOneChatHome'));
+const OpsHome = lazyWithRetry(() => import('./pages/OpsHome'));
 
 const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes auto-logout
 
@@ -148,7 +149,8 @@ export default function App() {
       'work_role',
       'doc_store',
       'pass_ms',
-      'one_to_one'
+      'one_to_one',
+      'ops'
     ];
     if (validScreens.includes(optionId)) {
       navigateTo(optionId);
@@ -256,6 +258,12 @@ export default function App() {
           {currentScreen === 'one_to_one' && (
             <ErrorBoundary onBackToDashboard={() => navigateTo('dashboard')}>
               <OneToOneChatHome onBackToDashboard={() => navigateTo('dashboard')} />
+            </ErrorBoundary>
+          )}
+
+          {currentScreen === 'ops' && (
+            <ErrorBoundary onBackToDashboard={() => navigateTo('dashboard')}>
+              <OpsHome onBackToDashboard={() => navigateTo('dashboard')} />
             </ErrorBoundary>
           )}
         </Suspense>

@@ -2516,6 +2516,83 @@ app.delete('/api/pass-ms/entries/:id', (req, res) => {
 });
 
 // ==========================================================
+// OPS MODULE ENDPOINTS
+// ==========================================================
+
+app.get('/api/ops/list', (req, res) => {
+  try {
+    const q = (req.query.q || '').trim();
+    const status = (req.query.status || 'all').trim().toLowerCase();
+    let query = 'SELECT * FROM ops_tasks WHERE 1=1';
+    const params = [];
+    if (q) {
+      query += ' AND title LIKE ?';
+      params.push(`%${q}%`);
+    }
+    if (status === 'pending') {
+      query += ' AND is_done = 0';
+    } else if (status === 'done') {
+      query += ' AND is_done = 1';
+    }
+    query += ' ORDER BY id DESC';
+    const rows = db.prepare(query).all(...params);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/ops/tasks', (req, res) => {
+  try {
+    const title = String(req.body?.title || '').trim();
+    const work = String(req.body?.work || '').trim();
+    if (!title || !work) {
+      return res.status(400).json({ success: false, message: 'Title and Work are required' });
+    }
+    const info = db.prepare('INSERT INTO ops_tasks (title, work, is_done) VALUES (?, ?, 0)').run(title, work);
+    const created = db.prepare('SELECT * FROM ops_tasks WHERE id = ?').get(info.lastInsertRowid);
+    res.json({ success: true, message: 'OPS data added successfully', id: info.lastInsertRowid, data: created });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/ops/tasks/:id', (req, res) => {
+  try {
+    const existing = db.prepare('SELECT * FROM ops_tasks WHERE id = ?').get(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: 'OPS task not found' });
+
+    const newTitle = req.body?.title !== undefined ? String(req.body.title).trim() : existing.title;
+    const newWork = req.body?.work !== undefined ? String(req.body.work).trim() : existing.work;
+    const newIsDone = req.body?.is_done !== undefined ? (req.body.is_done ? 1 : 0) : (existing.is_done ? 1 : 0);
+
+    if (!newTitle || !newWork) {
+      return res.status(400).json({ success: false, message: 'Title and Work cannot be empty' });
+    }
+
+    db.prepare(`
+      UPDATE ops_tasks
+      SET title = ?, work = ?, is_done = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(newTitle, newWork, newIsDone, req.params.id);
+
+    const updated = db.prepare('SELECT * FROM ops_tasks WHERE id = ?').get(req.params.id);
+    res.json({ success: true, message: 'OPS task updated successfully', data: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/ops/tasks/:id', (req, res) => {
+  try {
+    db.prepare('DELETE FROM ops_tasks WHERE id = ?').run(req.params.id);
+    res.json({ success: true, message: 'OPS task deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ==========================================================
 // 1 TO 1 GROUP CHAT APP ENDPOINTS
 // ==========================================================
 

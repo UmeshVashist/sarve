@@ -55,6 +55,12 @@ export default function DashboardPage({ onSelectOption }) {
       title: '1 to 1',
       tag: 'Group Chat App',
       isPrimary: true
+    },
+    {
+      id: 'ops',
+      title: 'OPS',
+      tag: 'Operations & Tasks',
+      isPrimary: true
     }
   ];
 

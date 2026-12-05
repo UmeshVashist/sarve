@@ -99,6 +99,18 @@ async function ensureD1Database(db) {
       try {
         await db.prepare("ALTER TABLE doc_store_files ADD COLUMN modified_at DATETIME DEFAULT NULL").run();
       } catch (e) {}
+      try {
+        await db.prepare(`
+          CREATE TABLE IF NOT EXISTS ops_tasks (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            work TEXT NOT NULL,
+            is_done INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+        `).run();
+      } catch (e) {}
       await ensureIndexes(db);
       isD1Initialized = true;
       return;
@@ -524,6 +536,18 @@ async function ensureD1Database(db) {
 
     // 19. 1 to 1 Chat Tables
     await ensureChatTables(db);
+
+    // 20. OPS Module Table
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS ops_tasks (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        title TEXT NOT NULL,
+        work TEXT NOT NULL,
+        is_done INTEGER DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `).run();
 
     isD1Initialized = true;
   } catch (err) {
@@ -3127,6 +3151,117 @@ export default {
         return new Response(JSON.stringify({
           success: true,
           message: 'Password entry deleted successfully'
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // ==========================================================
+      // OPS MODULE (Operations & Work Tasks)
+      // ==========================================================
+
+      // List OPS tasks (filter by title q and status: all | pending | done)
+      if (path === '/api/ops/list' && method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim();
+        const status = (url.searchParams.get('status') || 'all').trim().toLowerCase();
+
+        let query = 'SELECT * FROM ops_tasks WHERE 1=1';
+        const params = [];
+        if (q) {
+          query += ' AND title LIKE ?';
+          params.push(`%${q}%`);
+        }
+        if (status === 'pending') {
+          query += ' AND is_done = 0';
+        } else if (status === 'done') {
+          query += ' AND is_done = 1';
+        }
+        query += ' ORDER BY id DESC';
+
+        const stmt = params.length > 0 ? env.DB.prepare(query).bind(...params) : env.DB.prepare(query);
+        const result = await stmt.all();
+        return new Response(JSON.stringify({
+          success: true,
+          data: result.results || []
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' }
+        });
+      }
+
+      // Add OPS task
+      if (path === '/api/ops/tasks' && method === 'POST') {
+        const body = await request.json();
+        const title = String(body.title || '').trim();
+        const work = String(body.work || '').trim();
+        if (!title || !work) {
+          return new Response(JSON.stringify({ success: false, message: 'Title and Work are required' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const res = await env.DB.prepare(`
+          INSERT INTO ops_tasks (title, work, is_done)
+          VALUES (?, ?, 0)
+        `).bind(title, work).run();
+
+        const created = await env.DB.prepare('SELECT * FROM ops_tasks WHERE id = ?').bind(res.meta?.last_row_id).first();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'OPS data added successfully',
+          id: res.meta?.last_row_id,
+          data: created || { id: res.meta?.last_row_id, title, work, is_done: 0 }
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // Update OPS task (title, work, and/or is_done status)
+      if (path.startsWith('/api/ops/tasks/') && method === 'PUT') {
+        const id = path.split('/')[4];
+        const existing = await env.DB.prepare('SELECT * FROM ops_tasks WHERE id = ?').bind(id).first();
+        if (!existing) {
+          return new Response(JSON.stringify({ success: false, message: 'OPS task not found' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const body = await request.json();
+        const newTitle = body.title !== undefined ? String(body.title).trim() : existing.title;
+        const newWork = body.work !== undefined ? String(body.work).trim() : existing.work;
+        const newIsDone = body.is_done !== undefined ? (body.is_done ? 1 : 0) : (existing.is_done ? 1 : 0);
+
+        if (!newTitle || !newWork) {
+          return new Response(JSON.stringify({ success: false, message: 'Title and Work cannot be empty' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        await env.DB.prepare(`
+          UPDATE ops_tasks
+          SET title = ?, work = ?, is_done = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).bind(newTitle, newWork, newIsDone, id).run();
+
+        const updated = await env.DB.prepare('SELECT * FROM ops_tasks WHERE id = ?').bind(id).first();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'OPS task updated successfully',
+          data: updated
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // Delete OPS task
+      if (path.startsWith('/api/ops/tasks/') && method === 'DELETE') {
+        const id = path.split('/')[4];
+        await env.DB.prepare('DELETE FROM ops_tasks WHERE id = ?').bind(id).run();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'OPS task deleted successfully'
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
