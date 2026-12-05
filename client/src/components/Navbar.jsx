@@ -96,8 +96,8 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
         };
       case 'ops':
         return {
-          title: 'OPS Module',
-          badgeText: 'OPS',
+          title: 'OPS Task Module',
+          badgeText: 'OPS Task',
           subtitle: 'Operations & Work Tracking Manager',
           bg: '#DBEAFE',
           color: '#1D4ED8',

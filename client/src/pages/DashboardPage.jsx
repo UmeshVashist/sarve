@@ -58,7 +58,7 @@ export default function DashboardPage({ onSelectOption }) {
     },
     {
       id: 'ops',
-      title: 'OPS',
+      title: 'OPS Task',
       tag: 'Operations & Tasks',
       isPrimary: true
     }
