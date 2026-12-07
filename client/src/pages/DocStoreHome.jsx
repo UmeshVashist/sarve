@@ -65,7 +65,6 @@ export default function DocStoreHome({ onBackToDashboard }) {
   const [currentFolder, setCurrentFolder] = useState('/');
   const [subfolders, setSubfolders] = useState([]);
   const [files, setFiles] = useState([]);
-  const [selectedFileKeys, setSelectedFileKeys] = useState([]);
   const [stats, setStats] = useState({ total_files: 0, total_size_bytes: 0, total_folders: 1, r2_active: true });
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -178,21 +177,42 @@ export default function DocStoreHome({ onBackToDashboard }) {
   };
 
   useEffect(() => {
-    setSelectedFileKeys([]);
     fetchDocStore(currentFolder, searchQuery);
   }, [currentFolder]);
 
-  const toggleFileSelection = (fileKey) => {
-    setSelectedFileKeys((prev) =>
-      prev.includes(fileKey) ? prev.filter((k) => k !== fileKey) : [...prev, fileKey]
+  // Toggle single file checkbox and persist in database
+  const toggleFileSelection = async (file) => {
+    const nextChecked = file.is_checked ? 0 : 1;
+    setFiles((prev) =>
+      prev.map((f) => (f.file_key === file.file_key ? { ...f, is_checked: nextChecked } : f))
     );
+    try {
+      await fetch(`${API_BASE_URL}/api/docs/file/check`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_key: file.file_key, is_checked: nextChecked })
+      });
+    } catch (err) {
+      console.error('Failed to persist file checkbox:', err);
+    }
   };
 
-  const toggleSelectAllFiles = () => {
+  // Toggle Select All / Deselect All files in current folder and persist in database
+  const toggleSelectAllFiles = async () => {
     if (files.length === 0) return;
-    const allKeys = files.map((f) => f.file_key);
-    const allSelected = allKeys.every((k) => selectedFileKeys.includes(k));
-    setSelectedFileKeys(allSelected ? [] : allKeys);
+    const allSelected = files.every((f) => Boolean(f.is_checked));
+    const nextChecked = allSelected ? 0 : 1;
+    const keys = files.map((f) => f.file_key);
+    setFiles((prev) => prev.map((f) => ({ ...f, is_checked: nextChecked })));
+    try {
+      await fetch(`${API_BASE_URL}/api/docs/files/check-bulk`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ file_keys: keys, is_checked: nextChecked })
+      });
+    } catch (err) {
+      console.error('Failed to persist bulk file checkboxes:', err);
+    }
   };
 
   // Handle Search Input
@@ -1075,7 +1095,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                     {dataTypeFilter !== 'folder' && files.length > 0 && (
                       <input
                         type="checkbox"
-                        checked={files.length > 0 && files.every((f) => selectedFileKeys.includes(f.file_key))}
+                        checked={files.length > 0 && files.every((f) => Boolean(f.is_checked))}
                         onChange={toggleSelectAllFiles}
                         title="Select / Deselect all files"
                         style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#2563EB' }}
@@ -1174,14 +1194,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
 
                 {/* 2. Files List */}
                 {dataTypeFilter !== 'folder' && files.map((file, idx) => {
-                  const isChecked = selectedFileKeys.includes(file.file_key);
+                  const isChecked = Boolean(file.is_checked);
                   return (
                   <tr key={file.id || file.file_key} style={{ background: isChecked ? '#EFF6FF' : '#FFFFFF', borderBottom: '1px solid #F1F5F9' }}>
                     <td style={{ width: '40px', textAlign: 'center' }}>
                       <input
                         type="checkbox"
                         checked={isChecked}
-                        onChange={() => toggleFileSelection(file.file_key)}
+                        onChange={() => toggleFileSelection(file)}
                         title={`Select ${file.file_name}`}
                         style={{ width: '16px', height: '16px', cursor: 'pointer', accentColor: '#2563EB' }}
                       />

@@ -223,7 +223,8 @@ function initDB() {
       uploaded_by TEXT DEFAULT 'Admin',
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-      modified_at DATETIME DEFAULT NULL
+      modified_at DATETIME DEFAULT NULL,
+      is_checked INTEGER DEFAULT 0
     );
 
     CREATE TABLE IF NOT EXISTS pass_ms_entries (
@@ -243,6 +244,12 @@ function initDB() {
       work TEXT NOT NULL,
       is_done INTEGER DEFAULT 0,
       created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS dashboard_notes (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      content TEXT DEFAULT '',
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 

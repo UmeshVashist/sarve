@@ -2301,6 +2301,32 @@ app.get('/api/docs/file/:key(*)', (req, res) => {
   }
 });
 
+// Toggle single file checkbox
+app.put('/api/docs/file/check', (req, res) => {
+  try {
+    const { file_key, is_checked } = req.body || {};
+    const checkedVal = is_checked ? 1 : 0;
+    db.prepare('UPDATE doc_store_files SET is_checked = ? WHERE file_key = ? OR id = ?').run(checkedVal, file_key, file_key);
+    res.json({ success: true, is_checked: checkedVal });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Bulk toggle file checkboxes
+app.put('/api/docs/files/check-bulk', (req, res) => {
+  try {
+    const { file_keys, is_checked } = req.body || {};
+    const checkedVal = is_checked ? 1 : 0;
+    const keys = Array.isArray(file_keys) ? file_keys.filter(Boolean) : [];
+    const stmt = db.prepare('UPDATE doc_store_files SET is_checked = ? WHERE file_key = ?');
+    for (const fk of keys) stmt.run(checkedVal, fk);
+    res.json({ success: true, is_checked: checkedVal, count: keys.length });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
 // Rename File
 app.put('/api/docs/file/rename', (req, res) => {
   try {
@@ -2587,6 +2613,31 @@ app.delete('/api/ops/tasks/:id', (req, res) => {
   try {
     db.prepare('DELETE FROM ops_tasks WHERE id = ?').run(req.params.id);
     res.json({ success: true, message: 'OPS task deleted successfully' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// Dashboard Quick Note
+app.get('/api/dashboard/note', (req, res) => {
+  try {
+    const row = db.prepare('SELECT content, updated_at FROM dashboard_notes WHERE id = 1').get();
+    res.json({ success: true, content: row?.content || '', updated_at: row?.updated_at || null });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/dashboard/note', (req, res) => {
+  try {
+    const content = typeof req.body?.content === 'string' ? req.body.content : '';
+    const nowIso = new Date().toISOString();
+    db.prepare(`
+      INSERT INTO dashboard_notes (id, content, updated_at)
+      VALUES (1, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
+    `).run(content, nowIso);
+    res.json({ success: true, content, updated_at: nowIso });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

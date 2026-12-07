@@ -100,6 +100,9 @@ async function ensureD1Database(db) {
         await db.prepare("ALTER TABLE doc_store_files ADD COLUMN modified_at DATETIME DEFAULT NULL").run();
       } catch (e) {}
       try {
+        await db.prepare("ALTER TABLE doc_store_files ADD COLUMN is_checked INTEGER DEFAULT 0").run();
+      } catch (e) {}
+      try {
         await db.prepare(`
           CREATE TABLE IF NOT EXISTS ops_tasks (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -107,6 +110,15 @@ async function ensureD1Database(db) {
             work TEXT NOT NULL,
             is_done INTEGER DEFAULT 0,
             created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+        `).run();
+      } catch (e) {}
+      try {
+        await db.prepare(`
+          CREATE TABLE IF NOT EXISTS dashboard_notes (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            content TEXT DEFAULT '',
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
           );
         `).run();
@@ -513,11 +525,15 @@ async function ensureD1Database(db) {
         uploaded_by TEXT DEFAULT 'Admin',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-        modified_at DATETIME DEFAULT NULL
+        modified_at DATETIME DEFAULT NULL,
+        is_checked INTEGER DEFAULT 0
       );
     `).run();
     try {
       await db.prepare("ALTER TABLE doc_store_files ADD COLUMN modified_at DATETIME DEFAULT NULL").run();
+    } catch (e) {}
+    try {
+      await db.prepare("ALTER TABLE doc_store_files ADD COLUMN is_checked INTEGER DEFAULT 0").run();
     } catch (e) {}
 
     // 18. Pass MS Table (Password Management System)
@@ -537,7 +553,7 @@ async function ensureD1Database(db) {
     // 19. 1 to 1 Chat Tables
     await ensureChatTables(db);
 
-    // 20. OPS Module Table
+      // 20. OPS Module Table
     await db.prepare(`
       CREATE TABLE IF NOT EXISTS ops_tasks (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -545,6 +561,15 @@ async function ensureD1Database(db) {
         work TEXT NOT NULL,
         is_done INTEGER DEFAULT 0,
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `).run();
+
+    // 21. Dashboard Quick Note Table
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS dashboard_notes (
+        id INTEGER PRIMARY KEY CHECK (id = 1),
+        content TEXT DEFAULT '',
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
     `).run();
@@ -2785,6 +2810,43 @@ export default {
         });
       }
 
+      // Toggle File Checkbox (Persistent in D1)
+      if (path === '/api/docs/file/check' && method === 'PUT') {
+        const { file_key, is_checked } = await request.json();
+        const checkedVal = is_checked ? 1 : 0;
+        try {
+          await env.DB.prepare('UPDATE doc_store_files SET is_checked = ? WHERE file_key = ? OR id = ?')
+            .bind(checkedVal, file_key, file_key).run();
+        } catch (dbErr) {
+          try { await env.DB.prepare('ALTER TABLE doc_store_files ADD COLUMN is_checked INTEGER DEFAULT 0').run(); } catch (e) {}
+          await env.DB.prepare('UPDATE doc_store_files SET is_checked = ? WHERE file_key = ? OR id = ?')
+            .bind(checkedVal, file_key, file_key).run();
+        }
+        return new Response(JSON.stringify({ success: true, is_checked: checkedVal }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // Bulk Toggle File Checkboxes (Select All / Deselect All)
+      if (path === '/api/docs/files/check-bulk' && method === 'PUT') {
+        const { file_keys, is_checked } = await request.json();
+        const checkedVal = is_checked ? 1 : 0;
+        const keys = Array.isArray(file_keys) ? file_keys.filter(Boolean) : [];
+        try {
+          for (const fk of keys) {
+            await env.DB.prepare('UPDATE doc_store_files SET is_checked = ? WHERE file_key = ?').bind(checkedVal, fk).run();
+          }
+        } catch (dbErr) {
+          try { await env.DB.prepare('ALTER TABLE doc_store_files ADD COLUMN is_checked INTEGER DEFAULT 0').run(); } catch (e) {}
+          for (const fk of keys) {
+            await env.DB.prepare('UPDATE doc_store_files SET is_checked = ? WHERE file_key = ?').bind(checkedVal, fk).run();
+          }
+        }
+        return new Response(JSON.stringify({ success: true, is_checked: checkedVal, count: keys.length }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
       // Rename File
       if (path === '/api/docs/file/rename' && method === 'PUT') {
         const { file_key, new_name } = await request.json();
@@ -3263,6 +3325,62 @@ export default {
           success: true,
           message: 'OPS task deleted successfully'
         }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // ==========================================================
+      // DASHBOARD QUICK NOTE / CLIPBOARD ENDPOINTS
+      // ==========================================================
+      if (path === '/api/dashboard/note' && method === 'GET') {
+        try {
+          const row = await env.DB.prepare('SELECT content, updated_at FROM dashboard_notes WHERE id = 1').first();
+          return new Response(JSON.stringify({
+            success: true,
+            content: row?.content || '',
+            updated_at: row?.updated_at || null
+          }), {
+            headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' }
+          });
+        } catch (err) {
+          await env.DB.prepare(`
+            CREATE TABLE IF NOT EXISTS dashboard_notes (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              content TEXT DEFAULT '',
+              updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+          `).run();
+          return new Response(JSON.stringify({ success: true, content: '', updated_at: null }), {
+            headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' }
+          });
+        }
+      }
+
+      if (path === '/api/dashboard/note' && method === 'PUT') {
+        const body = await request.json();
+        const content = typeof body?.content === 'string' ? body.content : '';
+        const nowIso = new Date().toISOString();
+        try {
+          await env.DB.prepare(`
+            INSERT INTO dashboard_notes (id, content, updated_at)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
+          `).bind(content, nowIso).run();
+        } catch (err) {
+          await env.DB.prepare(`
+            CREATE TABLE IF NOT EXISTS dashboard_notes (
+              id INTEGER PRIMARY KEY CHECK (id = 1),
+              content TEXT DEFAULT '',
+              updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+            );
+          `).run();
+          await env.DB.prepare(`
+            INSERT INTO dashboard_notes (id, content, updated_at)
+            VALUES (1, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
+          `).bind(content, nowIso).run();
+        }
+        return new Response(JSON.stringify({ success: true, content, updated_at: nowIso }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }
