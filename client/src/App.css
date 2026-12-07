@@ -1970,12 +1970,39 @@ textarea:focus-visible,
 }
 
 .doc-folders-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  display: flex;
+  flex-wrap: nowrap;
   gap: 14px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding-top: 2px;
+  padding-bottom: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: #94A3B8 #E2E8F0;
+}
+
+.doc-folders-grid::-webkit-scrollbar {
+  height: 7px;
+}
+
+.doc-folders-grid::-webkit-scrollbar-track {
+  background: rgba(226, 232, 240, 0.7);
+  border-radius: 999px;
+}
+
+.doc-folders-grid::-webkit-scrollbar-thumb {
+  background: #94A3B8;
+  border-radius: 999px;
+}
+
+.doc-folders-grid::-webkit-scrollbar-thumb:hover {
+  background: #64748B;
 }
 
 .doc-folder-card {
+  flex: 0 0 auto;
+  min-width: 240px;
+  max-width: 280px;
   display: flex;
   align-items: center;
   gap: 12px;
