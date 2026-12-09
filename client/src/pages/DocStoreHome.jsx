@@ -373,7 +373,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
     if (!window.confirm(`Are you sure you want to permanently delete folder "${folderDisplay}" and ALL its files from Cloudflare R2?`)) return;
 
     try {
-      const res = await fetch(`${API_BASE_URL}/api/docs/folder`, {
+      const res = await fetch(`${API_BASE_URL}/api/docs/folder?folder_path=${encodeURIComponent(folderPath)}`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ folder_path: folderPath })

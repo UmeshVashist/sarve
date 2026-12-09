@@ -2423,8 +2423,9 @@ app.delete('/api/docs/file/:key(*)', (req, res) => {
 // Delete folder and all its contents
 app.delete('/api/docs/folder', (req, res) => {
   try {
-    const { folder_path } = req.body;
-    const cleanFolder = folder_path ? (folder_path.endsWith('/') ? folder_path : `${folder_path}/`) : '';
+    const folder_path = req.query?.folder_path || req.body?.folder_path || '';
+    const normalized = folder_path ? (folder_path.startsWith('/') ? folder_path : `/${folder_path}`) : '';
+    const cleanFolder = normalized ? (normalized.endsWith('/') ? normalized : `${normalized}/`) : '';
     if (!cleanFolder || cleanFolder === '/') {
       return res.status(400).json({ success: false, message: 'Cannot delete root folder' });
     }

@@ -2867,8 +2867,13 @@ export default {
         }
 
         const nowIso = new Date().toISOString();
-        await env.DB.prepare('UPDATE doc_store_files SET file_name = ?, updated_at = ? WHERE id = ?')
-          .bind(cleanName, nowIso, record.id).run();
+        try {
+          await env.DB.prepare('UPDATE doc_store_files SET file_name = ?, updated_at = ? WHERE id = ?')
+            .bind(cleanName, nowIso, record.id).run();
+        } catch (e) {
+          await env.DB.prepare('UPDATE doc_store_files SET file_name = ? WHERE id = ?')
+            .bind(cleanName, record.id).run();
+        }
 
         return new Response(JSON.stringify({
           success: true,
@@ -2930,11 +2935,22 @@ export default {
           const updatedFolderPath = `${newFolder}${row.folder_path.slice(oldFolder.length)}`;
           if (row.file_name === '.keep') {
             const newKeepKey = `${updatedFolderPath.replace(/^\/|\/$/g, '')}/.keep`;
-            await env.DB.prepare('UPDATE doc_store_files SET folder_path = ?, file_key = ?, updated_at = ? WHERE id = ?')
-              .bind(updatedFolderPath, newKeepKey, nowIso, row.id).run();
+            try {
+              await env.DB.prepare('DELETE FROM doc_store_files WHERE file_key = ? AND id != ?').bind(newKeepKey, row.id).run();
+              await env.DB.prepare('UPDATE doc_store_files SET folder_path = ?, file_key = ?, updated_at = ? WHERE id = ?')
+                .bind(updatedFolderPath, newKeepKey, nowIso, row.id).run();
+            } catch (e) {
+              await env.DB.prepare('UPDATE doc_store_files SET folder_path = ?, file_key = ? WHERE id = ?')
+                .bind(updatedFolderPath, newKeepKey, row.id).run();
+            }
           } else {
-            await env.DB.prepare('UPDATE doc_store_files SET folder_path = ?, updated_at = ? WHERE id = ?')
-              .bind(updatedFolderPath, nowIso, row.id).run();
+            try {
+              await env.DB.prepare('UPDATE doc_store_files SET folder_path = ?, updated_at = ? WHERE id = ?')
+                .bind(updatedFolderPath, nowIso, row.id).run();
+            } catch (e) {
+              await env.DB.prepare('UPDATE doc_store_files SET folder_path = ? WHERE id = ?')
+                .bind(updatedFolderPath, row.id).run();
+            }
           }
         }
 
@@ -3053,8 +3069,15 @@ export default {
 
       // Delete entire folder and all its contents
       if (path === '/api/docs/folder' && method === 'DELETE') {
-        const { folder_path } = await request.json();
-        const cleanFolder = folder_path ? (folder_path.endsWith('/') ? folder_path : `${folder_path}/`) : '';
+        let folder_path = url.searchParams.get('folder_path') || '';
+        if (!folder_path) {
+          try {
+            const body = await request.json();
+            folder_path = body?.folder_path || '';
+          } catch (e) {}
+        }
+        const normalized = folder_path ? (folder_path.startsWith('/') ? folder_path : `/${folder_path}`) : '';
+        const cleanFolder = normalized ? (normalized.endsWith('/') ? normalized : `${normalized}/`) : '';
         if (!cleanFolder || cleanFolder === '/') {
           return new Response(JSON.stringify({ success: false, message: 'Cannot delete root folder' }), {
             status: 400,
@@ -3068,9 +3091,10 @@ export default {
         ).bind(cleanFolder, `${cleanFolder}%`).all();
 
         if (env.DOCS_BUCKET) {
-          for (const f of filesInFolder.results || []) {
-            try { await env.DOCS_BUCKET.delete(f.file_key); } catch (e) {}
-          }
+          const r2Deletes = (filesInFolder.results || [])
+            .filter((f) => f && f.file_key)
+            .map((f) => env.DOCS_BUCKET.delete(f.file_key).catch(() => {}));
+          await Promise.allSettled(r2Deletes);
         }
 
         await env.DB.prepare(
