@@ -1014,8 +1014,8 @@ export default function DocStoreHome({ onBackToDashboard }) {
                   <div className="folder-card-icon">
                     <Folder size={24} color="#0D9488" />
                   </div>
-                  <div className="folder-card-text">
-                    <span className="folder-name">{displayName}</span>
+                  <div className="folder-card-text" title={displayName}>
+                    <span className="folder-name" title={displayName}>{displayName}</span>
                     <span className="folder-meta">Subdirectory</span>
                   </div>
 
@@ -1087,11 +1087,11 @@ export default function DocStoreHome({ onBackToDashboard }) {
             </div>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: '420px', background: '#FFFFFF' }}>
-            <table className="survey-table" style={{ width: '100%', borderCollapse: 'collapse', background: '#FFFFFF' }}>
+          <div style={{ overflowX: 'hidden', overflowY: 'auto', maxHeight: '420px', background: '#FFFFFF' }}>
+            <table className="survey-table" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', background: '#FFFFFF' }}>
               <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F8FAFC', boxShadow: '0 1px 0 #E2E8F0' }}>
                 <tr style={{ background: '#F8FAFC', borderBottom: '1.5px solid #E2E8F0' }}>
-                  <th style={{ width: '40px', textAlign: 'center' }}>
+                  <th style={{ width: '38px', textAlign: 'center' }}>
                     {dataTypeFilter !== 'folder' && files.length > 0 && (
                       <input
                         type="checkbox"
@@ -1102,14 +1102,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
                       />
                     )}
                   </th>
-                  <th style={{ width: '45px' }}>#</th>
+                  <th style={{ width: '42px' }}>#</th>
                   <th>File Name</th>
-                  <th>Directory Path</th>
-                  <th>Size</th>
-                  <th>Type</th>
-                  <th>Uploaded Date</th>
-                  <th>Modified</th>
-                  <th style={{ textAlign: 'center', width: '130px' }}>Actions</th>
+                  <th style={{ width: '135px' }}>Directory Path</th>
+                  <th style={{ width: '85px' }}>Size</th>
+                  <th style={{ width: '72px' }}>Type</th>
+                  <th style={{ width: '102px' }}>Uploaded Date</th>
+                  <th style={{ width: '145px' }}>Modified</th>
+                  <th style={{ textAlign: 'center', width: '175px' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1128,15 +1128,20 @@ export default function DocStoreHome({ onBackToDashboard }) {
                       <td style={{ textAlign: 'center' }}>
                         <Folder size={17} color="#0D9488" />
                       </td>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                          <span className="doc-type-icon" style={{ background: '#CCFBF1', color: '#0D9488', borderRadius: '8px', padding: '6px', display: 'flex', alignItems: 'center' }}>
+                      <td style={{ overflow: 'hidden' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                          <span className="doc-type-icon" style={{ background: '#CCFBF1', color: '#0D9488', borderRadius: '8px', padding: '6px', display: 'flex', alignItems: 'center', flexShrink: 0 }}>
                             <Folder size={18} />
                           </span>
-                          <div>
-                            <div style={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                              <span>{displayName}</span>
-                              <span style={{ fontSize: '11px', background: '#CCFBF1', color: '#0D9488', padding: '2px 8px', borderRadius: '12px', fontWeight: 700 }}>Folder</span>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0 }}>
+                              <span
+                                title={displayName}
+                                style={{ whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'block' }}
+                              >
+                                {displayName}
+                              </span>
+                              <span style={{ fontSize: '11px', background: '#CCFBF1', color: '#0D9488', padding: '2px 8px', borderRadius: '12px', fontWeight: 700, flexShrink: 0 }}>Folder</span>
                             </div>
                             <span style={{ fontSize: '11.5px', color: '#0D9488', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px', marginTop: '2px' }}>
                               <FolderOpen size={13} /> Click to open this folder
@@ -1144,10 +1149,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
                           </div>
                         </div>
                       </td>
-                      <td>
-                        <span className="doc-folder-pill">
-                          <Folder size={12} />
-                          {folderPath}
+                      <td style={{ overflow: 'hidden' }}>
+                        <span
+                          className="doc-folder-pill"
+                          title={folderPath}
+                          style={{ maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <Folder size={12} style={{ flexShrink: 0 }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{folderPath}</span>
                         </span>
                       </td>
                       <td style={{ color: '#64748B', fontSize: '13px' }}>—</td>
@@ -1157,7 +1166,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                       <td style={{ color: '#64748B', fontSize: '13px' }}>—</td>
                       <td style={{ color: '#64748B', fontSize: '13px' }}>—</td>
                       <td style={{ textAlign: 'center' }} onClick={(e) => e.stopPropagation()}>
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                           <button
                             className="btn-doc-action"
                             onClick={() => setCurrentFolder(folderPath)}
@@ -1207,23 +1216,46 @@ export default function DocStoreHome({ onBackToDashboard }) {
                       />
                     </td>
                     <td style={{ color: '#94A3B8', fontWeight: 600 }}>{idx + 1}</td>
-                    <td>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                        <span className="doc-type-icon">{getFileIcon(file.file_name)}</span>
-                        <div>
-                          <div style={{ fontWeight: 600, color: '#0F172A', wordBreak: 'break-word' }}>
+                    <td style={{ overflow: 'hidden' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                        <span className="doc-type-icon" style={{ flexShrink: 0 }}>{getFileIcon(file.file_name)}</span>
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div
+                            title={file.file_name}
+                            style={{
+                              fontWeight: 600,
+                              color: '#0F172A',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}
+                          >
                             {file.file_name}
                           </div>
-                          <span style={{ fontSize: '11px', color: '#64748B' }}>
+                          <span
+                            title={file.file_key}
+                            style={{
+                              fontSize: '11px',
+                              color: '#64748B',
+                              display: 'block',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis'
+                            }}
+                          >
                             Key: {file.file_key}
                           </span>
                         </div>
                       </div>
                     </td>
-                    <td>
-                      <span className="doc-folder-pill">
-                        <Folder size={12} />
-                        {file.folder_path || '/'}
+                    <td style={{ overflow: 'hidden' }}>
+                      <span
+                        className="doc-folder-pill"
+                        title={file.folder_path || '/'}
+                        style={{ maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                      >
+                        <Folder size={12} style={{ flexShrink: 0 }} />
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{file.folder_path || '/'}</span>
                       </span>
                     </td>
                     <td style={{ fontWeight: 600, color: '#334155', whiteSpace: 'nowrap' }}>
@@ -1243,7 +1275,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                         : '—'}
                     </td>
                     <td style={{ textAlign: 'center' }}>
-                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                         {/* Preview in new tab */}
                         <a
                           href={`${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}`}
