@@ -2916,8 +2916,8 @@ export default {
         }
 
         const existingTarget = await env.DB.prepare(
-          'SELECT id FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ? LIMIT 1'
-        ).bind(newFolder, `${newFolder}%`).first();
+          'SELECT id FROM doc_store_files WHERE folder_path = ? OR substr(folder_path, 1, ?) = ? LIMIT 1'
+        ).bind(newFolder, newFolder.length, newFolder).first();
 
         if (existingTarget) {
           return new Response(JSON.stringify({ success: false, message: `Folder "${cleanName}" already exists in this directory` }), {
@@ -2927,8 +2927,8 @@ export default {
         }
 
         const rows = await env.DB.prepare(
-          'SELECT id, file_name, file_key, folder_path FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ?'
-        ).bind(oldFolder, `${oldFolder}%`).all();
+          'SELECT id, file_name, file_key, folder_path FROM doc_store_files WHERE folder_path = ? OR substr(folder_path, 1, ?) = ?'
+        ).bind(oldFolder, oldFolder.length, oldFolder).all();
 
         const nowIso = new Date().toISOString();
         for (const row of (rows.results || [])) {
@@ -3085,10 +3085,10 @@ export default {
           });
         }
 
-        // Find all files in this folder or any subfolders
+        // Find all files in this folder or any subfolders (using substr prefix match to avoid LIKE pattern length limit)
         const filesInFolder = await env.DB.prepare(
-          'SELECT file_key FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ?'
-        ).bind(cleanFolder, `${cleanFolder}%`).all();
+          'SELECT file_key FROM doc_store_files WHERE folder_path = ? OR substr(folder_path, 1, ?) = ?'
+        ).bind(cleanFolder, cleanFolder.length, cleanFolder).all();
 
         if (env.DOCS_BUCKET) {
           const r2Deletes = (filesInFolder.results || [])
@@ -3098,8 +3098,8 @@ export default {
         }
 
         await env.DB.prepare(
-          'DELETE FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ?'
-        ).bind(cleanFolder, `${cleanFolder}%`).run();
+          'DELETE FROM doc_store_files WHERE folder_path = ? OR substr(folder_path, 1, ?) = ?'
+        ).bind(cleanFolder, cleanFolder.length, cleanFolder).run();
 
         return new Response(JSON.stringify({
           success: true,
@@ -3114,8 +3114,8 @@ export default {
         const folder_path = url.searchParams.get('folder_path') || '';
         const cleanFolder = folder_path ? (folder_path.endsWith('/') ? folder_path : `${folder_path}/`) : '';
         const filesInFolder = await env.DB.prepare(
-          "SELECT * FROM doc_store_files WHERE (folder_path = ? OR folder_path LIKE ?) AND file_name != '.keep'"
-        ).bind(cleanFolder, `${cleanFolder}%`).all();
+          "SELECT * FROM doc_store_files WHERE (folder_path = ? OR substr(folder_path, 1, ?) = ?) AND file_name != '.keep'"
+        ).bind(cleanFolder, cleanFolder.length, cleanFolder).all();
 
         return new Response(JSON.stringify({
           success: true,

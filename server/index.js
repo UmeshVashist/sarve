@@ -2364,10 +2364,10 @@ app.put('/api/docs/folder/rename', (req, res) => {
       return res.json({ success: true, message: 'Folder name unchanged', new_folder_path: newFolder });
     }
 
-    const existing = db.prepare('SELECT id FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ? LIMIT 1').get(newFolder, `${newFolder}%`);
+    const existing = db.prepare('SELECT id FROM doc_store_files WHERE folder_path = ? OR substr(folder_path, 1, ?) = ? LIMIT 1').get(newFolder, newFolder.length, newFolder);
     if (existing) return res.status(400).json({ success: false, message: `Folder "${cleanName}" already exists` });
 
-    const rows = db.prepare('SELECT id, file_name, folder_path FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ?').all(oldFolder, `${oldFolder}%`);
+    const rows = db.prepare('SELECT id, file_name, folder_path FROM doc_store_files WHERE folder_path = ? OR substr(folder_path, 1, ?) = ?').all(oldFolder, oldFolder.length, oldFolder);
     const nowIso = new Date().toISOString();
     for (const row of rows) {
       const updatedFolderPath = `${newFolder}${row.folder_path.slice(oldFolder.length)}`;
@@ -2429,7 +2429,7 @@ app.delete('/api/docs/folder', (req, res) => {
     if (!cleanFolder || cleanFolder === '/') {
       return res.status(400).json({ success: false, message: 'Cannot delete root folder' });
     }
-    db.prepare('DELETE FROM doc_store_files WHERE folder_path = ? OR folder_path LIKE ?').run(cleanFolder, `${cleanFolder}%`);
+    db.prepare('DELETE FROM doc_store_files WHERE folder_path = ? OR substr(folder_path, 1, ?) = ?').run(cleanFolder, cleanFolder.length, cleanFolder);
     res.json({ success: true, message: `Folder "${cleanFolder}" and all contents deleted successfully` });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
@@ -2441,7 +2441,7 @@ app.get('/api/docs/folder/files', (req, res) => {
   try {
     const folder_path = req.query.folder_path || '';
     const cleanFolder = folder_path ? (folder_path.endsWith('/') ? folder_path : `${folder_path}/`) : '';
-    const files = db.prepare("SELECT * FROM doc_store_files WHERE (folder_path = ? OR folder_path LIKE ?) AND file_name != '.keep'").all(cleanFolder, `${cleanFolder}%`);
+    const files = db.prepare("SELECT * FROM doc_store_files WHERE (folder_path = ? OR substr(folder_path, 1, ?) = ?) AND file_name != '.keep'").all(cleanFolder, cleanFolder.length, cleanFolder);
     res.json({ success: true, files });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
