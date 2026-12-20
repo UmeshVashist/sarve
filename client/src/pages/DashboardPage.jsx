@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Copy, Check, RefreshCw, Save, Trash2 } from 'lucide-react';
+import React, { useState, useEffect, useRef } from 'react';
+import { Copy, Check, RefreshCw, Trash2 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 
 export default function DashboardPage({ onSelectOption }) {
@@ -8,14 +8,18 @@ export default function DashboardPage({ onSelectOption }) {
   const [savingNote, setSavingNote] = useState(false);
   const [copied, setCopied] = useState(false);
   const [noteStatus, setNoteStatus] = useState('');
+  const autoSaveTimerRef = useRef(null);
+  const statusTimerRef = useRef(null);
 
   const showStatus = (msg) => {
     setNoteStatus(msg);
-    setTimeout(() => setNoteStatus(''), 2200);
+    if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    statusTimerRef.current = setTimeout(() => setNoteStatus(''), 2000);
   };
 
   // Fetch saved dashboard note from database
   const fetchDashboardNote = async (showFeedback = false) => {
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     setLoadingNote(true);
     try {
       const res = await fetch(`${API_BASE_URL}/api/dashboard/note?_t=${Date.now()}`);
@@ -34,7 +38,44 @@ export default function DashboardPage({ onSelectOption }) {
 
   useEffect(() => {
     fetchDashboardNote(false);
+    return () => {
+      if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+      if (statusTimerRef.current) clearTimeout(statusTimerRef.current);
+    };
   }, []);
+
+  // Save note content to database
+  const persistNote = async (textToSave, feedbackLabel = 'Saved') => {
+    setSavingNote(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/dashboard/note`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: textToSave })
+      });
+      const data = await res.json();
+      if (data.success) {
+        showStatus(feedbackLabel);
+      } else {
+        showStatus('Save failed');
+      }
+    } catch {
+      showStatus('Save failed');
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  // Handle typing or pasting with automatic debounced save
+  const handleNoteChange = (e) => {
+    const nextVal = e.target.value;
+    setNoteText(nextVal);
+    setNoteStatus('Saving...');
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
+    autoSaveTimerRef.current = setTimeout(() => {
+      persistNote(nextVal, 'Auto-saved');
+    }, 500);
+  };
 
   // Copy all text in the input box
   const handleCopy = async () => {
@@ -52,48 +93,11 @@ export default function DashboardPage({ onSelectOption }) {
     }
   };
 
-  // Save typed / pasted text to database
-  const handleSave = async () => {
-    if (savingNote) return;
-    setSavingNote(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/dashboard/note`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: noteText })
-      });
-      const data = await res.json();
-      if (data.success) {
-        showStatus('Saved!');
-      } else {
-        showStatus('Save failed');
-      }
-    } catch {
-      showStatus('Save failed');
-    } finally {
-      setSavingNote(false);
-    }
-  };
-
   // Clear text in input box AND save cleared state to database
   const handleClear = async () => {
+    if (autoSaveTimerRef.current) clearTimeout(autoSaveTimerRef.current);
     setNoteText('');
-    setSavingNote(true);
-    try {
-      const res = await fetch(`${API_BASE_URL}/api/dashboard/note`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ content: '' })
-      });
-      const data = await res.json();
-      if (data.success) {
-        showStatus('Cleared!');
-      }
-    } catch {
-      showStatus('Clear failed');
-    } finally {
-      setSavingNote(false);
-    }
+    await persistNote('', 'Cleared!');
   };
 
   const options = [
@@ -161,7 +165,7 @@ export default function DashboardPage({ onSelectOption }) {
 
   return (
     <div className="dashboard-container animate-fade-in">
-      {/* Quick Shared Input Box with Icon-Only Action Bar */}
+      {/* Quick Shared Clipboard Input Box with Auto-Save & Icon-Only Action Bar */}
       <div style={{
         maxWidth: '780px',
         width: '100%',
@@ -175,8 +179,8 @@ export default function DashboardPage({ onSelectOption }) {
       }}>
         <textarea
           value={noteText}
-          onChange={(e) => setNoteText(e.target.value)}
-          placeholder="Type or paste your text here..."
+          onChange={handleNoteChange}
+          placeholder="Type or paste your text here (auto-saves automatically)..."
           rows={3}
           style={{
             width: '100%',
@@ -204,7 +208,7 @@ export default function DashboardPage({ onSelectOption }) {
           }}
         />
 
-        {/* Icon-Only Action Buttons Row */}
+        {/* Icon-Only Action Buttons Row (Copy, Refresh, Clear) */}
         <div style={{
           display: 'flex',
           alignItems: 'center',
@@ -259,31 +263,6 @@ export default function DashboardPage({ onSelectOption }) {
               }}
             >
               <RefreshCw size={18} className={loadingNote ? 'spin' : ''} />
-            </button>
-
-            {/* Save Icon Button */}
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={savingNote}
-              title="Save"
-              aria-label="Save"
-              style={{
-                width: '40px',
-                height: '40px',
-                borderRadius: '12px',
-                border: '1.5px solid #A7F3D0',
-                background: '#ECFDF5',
-                color: '#059669',
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                cursor: savingNote ? 'wait' : 'pointer',
-                transition: 'all 0.15s ease',
-                boxShadow: '0 2px 6px rgba(5, 150, 105, 0.08)'
-              }}
-            >
-              <Save size={18} />
             </button>
 
             {/* Clear Icon Button */}
