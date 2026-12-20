@@ -6,7 +6,7 @@ import {
   FileSpreadsheet, Trash2, Download, HardDrive,
   Search, ArrowLeft, RefreshCw, ChevronRight, CheckCircle2,
   AlertCircle, X, Plus, FolderOpen, Database, Eye, ArrowUpLeft,
-  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil, FilePlus
+  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil, FilePlus, MoreVertical
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 import {
@@ -93,6 +93,9 @@ export default function DocStoreHome({ onBackToDashboard }) {
   const createDocNameRef = useRef(null);
   const createDocEditorRef = useRef(null);
 
+  // 3-Dots File Action Menu State ({ file, top, left })
+  const [activeFileMenu, setActiveFileMenu] = useState(null);
+
   // Live Document Editor Modal (only for .txt, .doc, .docx)
   const [editingFile, setEditingFile] = useState(null);
   const [editorLoading, setEditorLoading] = useState(false);
@@ -110,15 +113,23 @@ export default function DocStoreHome({ onBackToDashboard }) {
   useEffect(() => {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
-        if (renameTarget && !renaming) setRenameTarget(null);
+        if (activeFileMenu) setActiveFileMenu(null);
+        else if (renameTarget && !renaming) setRenameTarget(null);
         else if (isCreateDocModalOpen && !createDocSaving) setIsCreateDocModalOpen(false);
         else if (editingFile && !editorSaving) setEditingFile(null);
         else if (isNewFolderModalOpen) setIsNewFolderModalOpen(false);
       }
     };
+    const handleGlobalClick = () => {
+      if (activeFileMenu) setActiveFileMenu(null);
+    };
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isNewFolderModalOpen, editingFile, editorSaving, renameTarget, renaming, isCreateDocModalOpen, createDocSaving]);
+    window.addEventListener('click', handleGlobalClick);
+    return () => {
+      window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('click', handleGlobalClick);
+    };
+  }, [isNewFolderModalOpen, editingFile, editorSaving, renameTarget, renaming, isCreateDocModalOpen, createDocSaving, activeFileMenu]);
 
   // Populate contentEditable editor when Word HTML loads
   useEffect(() => {
@@ -1107,9 +1118,9 @@ export default function DocStoreHome({ onBackToDashboard }) {
                   <th style={{ width: '135px' }}>Directory Path</th>
                   <th style={{ width: '85px' }}>Size</th>
                   <th style={{ width: '72px' }}>Type</th>
-                  <th style={{ width: '102px' }}>Uploaded Date</th>
+                  <th style={{ width: '112px' }}>Uploaded Date</th>
                   <th style={{ width: '145px' }}>Modified</th>
-                  <th style={{ textAlign: 'center', width: '175px' }}>Actions</th>
+                  <th style={{ textAlign: 'center', width: '130px' }}>Actions</th>
                 </tr>
               </thead>
               <tbody>
@@ -1300,33 +1311,28 @@ export default function DocStoreHome({ onBackToDashboard }) {
                           </button>
                         )}
 
-                        {/* Rename File */}
+                        {/* 3-Dots More Actions Menu (Rename, Download, Delete) */}
                         <button
                           type="button"
-                          onClick={() => openRenameModal('file', file, file.file_name)}
                           className="btn-doc-action"
-                          title="Rename file"
+                          title="More actions (Rename, Download, Delete)"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            if (activeFileMenu?.file?.file_key === file.file_key) {
+                              setActiveFileMenu(null);
+                              return;
+                            }
+                            const rect = e.currentTarget.getBoundingClientRect();
+                            const menuHeight = 132;
+                            const openUp = rect.bottom + menuHeight > window.innerHeight - 16;
+                            setActiveFileMenu({
+                              file,
+                              top: openUp ? rect.top - menuHeight - 6 : rect.bottom + 6,
+                              left: Math.max(12, Math.min(rect.right - 156, window.innerWidth - 168))
+                            });
+                          }}
                         >
-                          <Pencil size={15} color="#D97706" />
-                        </button>
-
-                        {/* Download File */}
-                        <button
-                          type="button"
-                          onClick={() => handleDownloadFile(file)}
-                          className="btn-doc-action"
-                          title="Download file"
-                        >
-                          <Download size={15} />
-                        </button>
-
-                        {/* Delete File */}
-                        <button
-                          className="btn-doc-action delete"
-                          onClick={() => handleDeleteFile(file)}
-                          title="Delete from Cloudflare R2"
-                        >
-                          <Trash2 size={15} />
+                          <MoreVertical size={15} />
                         </button>
                       </div>
                     </td>
@@ -1939,6 +1945,118 @@ export default function DocStoreHome({ onBackToDashboard }) {
               </div>
             </form>
           </div>
+        </div>,
+        document.body
+      )}
+
+      {/* 11. 3-Dots File Action Dropdown Menu Portal */}
+      {activeFileMenu && createPortal(
+        <div
+          onClick={(e) => e.stopPropagation()}
+          style={{
+            position: 'fixed',
+            top: `${activeFileMenu.top}px`,
+            left: `${activeFileMenu.left}px`,
+            width: '156px',
+            backgroundColor: '#FFFFFF',
+            borderRadius: '12px',
+            border: '1px solid #E2E8F0',
+            boxShadow: '0 14px 32px -6px rgba(15, 23, 42, 0.22)',
+            padding: '6px',
+            zIndex: 1000010,
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '2px'
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const targetFile = activeFileMenu.file;
+              setActiveFileMenu(null);
+              openRenameModal('file', targetFile, targetFile.file_name);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '9px',
+              width: '100%',
+              padding: '8px 10px',
+              border: 'none',
+              borderRadius: '8px',
+              background: 'transparent',
+              color: '#0F172A',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              textAlign: 'left'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = '#FEF3C7'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+          >
+            <Pencil size={14} color="#D97706" />
+            <span>Rename</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              const targetFile = activeFileMenu.file;
+              setActiveFileMenu(null);
+              handleDownloadFile(targetFile);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '9px',
+              width: '100%',
+              padding: '8px 10px',
+              border: 'none',
+              borderRadius: '8px',
+              background: 'transparent',
+              color: '#0F172A',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              textAlign: 'left'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = '#EFF6FF'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+          >
+            <Download size={14} color="#2563EB" />
+            <span>Download</span>
+          </button>
+
+          <div style={{ height: '1px', background: '#F1F5F9', margin: '2px 4px' }} />
+
+          <button
+            type="button"
+            onClick={() => {
+              const targetFile = activeFileMenu.file;
+              setActiveFileMenu(null);
+              handleDeleteFile(targetFile);
+            }}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '9px',
+              width: '100%',
+              padding: '8px 10px',
+              border: 'none',
+              borderRadius: '8px',
+              background: 'transparent',
+              color: '#DC2626',
+              fontSize: '13px',
+              fontWeight: 600,
+              cursor: 'pointer',
+              textAlign: 'left'
+            }}
+            onMouseEnter={(e) => { e.currentTarget.style.background = '#FEF2F2'; }}
+            onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; }}
+          >
+            <Trash2 size={14} color="#DC2626" />
+            <span>Delete</span>
+          </button>
         </div>,
         document.body
       )}
