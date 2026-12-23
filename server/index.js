@@ -2619,11 +2619,11 @@ app.delete('/api/ops/tasks/:id', (req, res) => {
   }
 });
 
-// Dashboard Quick Note
+// Dashboard Quick Note & QR URL
 app.get('/api/dashboard/note', (req, res) => {
   try {
-    const row = db.prepare('SELECT content, updated_at FROM dashboard_notes WHERE id = 1').get();
-    res.json({ success: true, content: row?.content || '', updated_at: row?.updated_at || null });
+    const row = db.prepare('SELECT content, qr_url, updated_at FROM dashboard_notes WHERE id = 1').get();
+    res.json({ success: true, content: row?.content || '', qr_url: row?.qr_url || '', updated_at: row?.updated_at || null });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }
@@ -2631,14 +2631,16 @@ app.get('/api/dashboard/note', (req, res) => {
 
 app.put('/api/dashboard/note', (req, res) => {
   try {
-    const content = typeof req.body?.content === 'string' ? req.body.content : '';
+    const existing = db.prepare('SELECT content, qr_url FROM dashboard_notes WHERE id = 1').get();
+    const content = typeof req.body?.content === 'string' ? req.body.content : (existing?.content || '');
+    const qrUrl = typeof req.body?.qr_url === 'string' ? req.body.qr_url : (existing?.qr_url || '');
     const nowIso = new Date().toISOString();
     db.prepare(`
-      INSERT INTO dashboard_notes (id, content, updated_at)
-      VALUES (1, ?, ?)
-      ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
-    `).run(content, nowIso);
-    res.json({ success: true, content, updated_at: nowIso });
+      INSERT INTO dashboard_notes (id, content, qr_url, updated_at)
+      VALUES (1, ?, ?, ?)
+      ON CONFLICT(id) DO UPDATE SET content = excluded.content, qr_url = excluded.qr_url, updated_at = excluded.updated_at
+    `).run(content, qrUrl, nowIso);
+    res.json({ success: true, content, qr_url: qrUrl, updated_at: nowIso });
   } catch (err) {
     res.status(500).json({ success: false, message: err.message });
   }

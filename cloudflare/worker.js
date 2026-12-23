@@ -119,9 +119,13 @@ async function ensureD1Database(db) {
           CREATE TABLE IF NOT EXISTS dashboard_notes (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             content TEXT DEFAULT '',
+            qr_url TEXT DEFAULT '',
             updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
           );
         `).run();
+      } catch (e) {}
+      try {
+        await db.prepare("ALTER TABLE dashboard_notes ADD COLUMN qr_url TEXT DEFAULT ''").run();
       } catch (e) {}
       await ensureIndexes(db);
       isD1Initialized = true;
@@ -570,6 +574,7 @@ async function ensureD1Database(db) {
       CREATE TABLE IF NOT EXISTS dashboard_notes (
         id INTEGER PRIMARY KEY CHECK (id = 1),
         content TEXT DEFAULT '',
+        qr_url TEXT DEFAULT '',
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
     `).run();
@@ -3354,27 +3359,28 @@ export default {
       }
 
       // ==========================================================
-      // DASHBOARD QUICK NOTE / CLIPBOARD ENDPOINTS
+      // DASHBOARD QUICK NOTE / CLIPBOARD & QR URL ENDPOINTS
       // ==========================================================
       if (path === '/api/dashboard/note' && method === 'GET') {
         try {
-          const row = await env.DB.prepare('SELECT content, updated_at FROM dashboard_notes WHERE id = 1').first();
+          const row = await env.DB.prepare('SELECT content, qr_url, updated_at FROM dashboard_notes WHERE id = 1').first();
           return new Response(JSON.stringify({
             success: true,
             content: row?.content || '',
+            qr_url: row?.qr_url || '',
             updated_at: row?.updated_at || null
           }), {
             headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' }
           });
         } catch (err) {
-          await env.DB.prepare(`
-            CREATE TABLE IF NOT EXISTS dashboard_notes (
-              id INTEGER PRIMARY KEY CHECK (id = 1),
-              content TEXT DEFAULT '',
-              updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
-            );
-          `).run();
-          return new Response(JSON.stringify({ success: true, content: '', updated_at: null }), {
+          try { await env.DB.prepare("ALTER TABLE dashboard_notes ADD COLUMN qr_url TEXT DEFAULT ''").run(); } catch (e) {}
+          const row = await env.DB.prepare('SELECT content, updated_at FROM dashboard_notes WHERE id = 1').first().catch(() => null);
+          return new Response(JSON.stringify({
+            success: true,
+            content: row?.content || '',
+            qr_url: '',
+            updated_at: row?.updated_at || null
+          }), {
             headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' }
           });
         }
@@ -3382,29 +3388,34 @@ export default {
 
       if (path === '/api/dashboard/note' && method === 'PUT') {
         const body = await request.json();
-        const content = typeof body?.content === 'string' ? body.content : '';
         const nowIso = new Date().toISOString();
+        try { await env.DB.prepare("ALTER TABLE dashboard_notes ADD COLUMN qr_url TEXT DEFAULT ''").run(); } catch (e) {}
+        const existing = await env.DB.prepare('SELECT content, qr_url FROM dashboard_notes WHERE id = 1').first().catch(() => null);
+        const content = typeof body?.content === 'string' ? body.content : (existing?.content || '');
+        const qrUrl = typeof body?.qr_url === 'string' ? body.qr_url : (existing?.qr_url || '');
+
         try {
           await env.DB.prepare(`
-            INSERT INTO dashboard_notes (id, content, updated_at)
-            VALUES (1, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
-          `).bind(content, nowIso).run();
+            INSERT INTO dashboard_notes (id, content, qr_url, updated_at)
+            VALUES (1, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET content = excluded.content, qr_url = excluded.qr_url, updated_at = excluded.updated_at
+          `).bind(content, qrUrl, nowIso).run();
         } catch (err) {
           await env.DB.prepare(`
             CREATE TABLE IF NOT EXISTS dashboard_notes (
               id INTEGER PRIMARY KEY CHECK (id = 1),
               content TEXT DEFAULT '',
+              qr_url TEXT DEFAULT '',
               updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
             );
           `).run();
           await env.DB.prepare(`
-            INSERT INTO dashboard_notes (id, content, updated_at)
-            VALUES (1, ?, ?)
-            ON CONFLICT(id) DO UPDATE SET content = excluded.content, updated_at = excluded.updated_at
-          `).bind(content, nowIso).run();
+            INSERT INTO dashboard_notes (id, content, qr_url, updated_at)
+            VALUES (1, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET content = excluded.content, qr_url = excluded.qr_url, updated_at = excluded.updated_at
+          `).bind(content, qrUrl, nowIso).run();
         }
-        return new Response(JSON.stringify({ success: true, content, updated_at: nowIso }), {
+        return new Response(JSON.stringify({ success: true, content, qr_url: qrUrl, updated_at: nowIso }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });
       }

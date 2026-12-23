@@ -255,7 +255,7 @@ export default function PassMsHome({ onBackToDashboard }) {
           <button
             ref={addDataBtnRef}
             className="btn-add-data"
-            style={{ background: '#7C3AED', borderColor: '#6D28D9' }}
+            style={{ background: '#7C3AED', borderColor: '#6D28D9', color: '#FFFFFF' }}
             onClick={() => {
               setEditingEntry(null);
               setIsModalOpen(true);
@@ -337,9 +337,9 @@ export default function PassMsHome({ onBackToDashboard }) {
             </div>
           </div>
         ) : (
-          <div style={{ overflowX: 'auto', background: '#FFFFFF' }}>
+          <div style={{ overflowX: 'auto', overflowY: 'auto', maxHeight: '440px', background: '#FFFFFF' }}>
             <table className="survey-table" style={{ width: '100%', borderCollapse: 'collapse', background: '#FFFFFF' }}>
-              <thead>
+              <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F8FAFC', boxShadow: '0 1px 0 #E2E8F0' }}>
                 <tr style={{ background: '#F8FAFC', borderBottom: '1.5px solid #E2E8F0' }}>
                   <th style={{ width: '45px' }}>#</th>
                   <th style={{ width: '180px' }}>Title</th>

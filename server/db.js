@@ -250,6 +250,7 @@ function initDB() {
     CREATE TABLE IF NOT EXISTS dashboard_notes (
       id INTEGER PRIMARY KEY CHECK (id = 1),
       content TEXT DEFAULT '',
+      qr_url TEXT DEFAULT '',
       updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
     );
 
