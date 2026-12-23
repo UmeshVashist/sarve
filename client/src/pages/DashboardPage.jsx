@@ -14,6 +14,7 @@ export default function DashboardPage({ onSelectOption }) {
   const [noteText, setNoteText] = useState('');
   const [qrUrl, setQrUrl] = useState('');
   const [loadingNote, setLoadingNote] = useState(false);
+  const [loadingQr, setLoadingQr] = useState(false);
   const [savingNote, setSavingNote] = useState(false);
   const [copied, setCopied] = useState(false);
   const [noteStatus, setNoteStatus] = useState('');
@@ -62,6 +63,25 @@ export default function DashboardPage({ onSelectOption }) {
       if (showFeedback) showStatus('Refresh failed');
     } finally {
       setLoadingNote(false);
+    }
+  };
+
+  // Reload only the Quick URL QR from database
+  const fetchQrUrl = async () => {
+    if (qrAutoSaveTimerRef.current) clearTimeout(qrAutoSaveTimerRef.current);
+    setLoadingQr(true);
+    try {
+      const res = await fetch(`${API_BASE_URL}/api/dashboard/note?_t=${Date.now()}`);
+      const data = await res.json();
+      if (data.success) {
+        setQrUrl(data.qr_url || '');
+        showQrStatus('Refreshed');
+      }
+    } catch (err) {
+      console.warn('Failed to refresh QR URL:', err);
+      showQrStatus('Refresh failed');
+    } finally {
+      setLoadingQr(false);
     }
   };
 
@@ -450,6 +470,30 @@ export default function DashboardPage({ onSelectOption }) {
                   e.target.style.boxShadow = 'none';
                 }}
               />
+              <button
+                type="button"
+                onClick={fetchQrUrl}
+                disabled={loadingQr}
+                title="Reload QR URL"
+                aria-label="Reload QR URL"
+                style={{
+                  width: '40px',
+                  height: '40px',
+                  flexShrink: 0,
+                  borderRadius: '11px',
+                  border: '1.5px solid #DDD6FE',
+                  background: '#F5F3FF',
+                  color: '#7C3AED',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  cursor: loadingQr ? 'wait' : 'pointer',
+                  transition: 'all 0.15s ease',
+                  boxShadow: '0 2px 6px rgba(124, 58, 237, 0.08)'
+                }}
+              >
+                <RefreshCw size={17} className={loadingQr ? 'spin' : ''} />
+              </button>
               <button
                 type="button"
                 onClick={handleClearQrUrl}
