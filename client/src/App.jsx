@@ -171,6 +171,7 @@ export default function App() {
         currentScreen={currentScreen}
         onLogout={handleLogout}
         onHomeClick={() => navigateTo('dashboard')}
+        onNavigateModule={navigateTo}
       />
 
       {/* Optional Toast Notification */}
