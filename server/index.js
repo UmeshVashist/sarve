@@ -2647,6 +2647,86 @@ app.put('/api/dashboard/note', (req, res) => {
 });
 
 // ==========================================================
+// INVESTMENT MODULE ENDPOINTS
+// ==========================================================
+app.get('/api/investments/list', (req, res) => {
+  try {
+    const q = (req.query.q || '').trim();
+    let query = 'SELECT * FROM investments WHERE 1=1';
+    const params = [];
+    if (q) {
+      query += ' AND (title LIKE ? OR role_name LIKE ? OR remark LIKE ? OR inv_date LIKE ?)';
+      const term = `%${q}%`;
+      params.push(term, term, term, term);
+    }
+    query += ' ORDER BY inv_date DESC, id DESC';
+    const rows = db.prepare(query).all(...params);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/investments', (req, res) => {
+  try {
+    const invDate = String(req.body?.inv_date || '').trim();
+    const title = String(req.body?.title || '').trim();
+    const amount = Number(req.body?.amount);
+    const roleName = String(req.body?.role_name || '').trim();
+    const remark = String(req.body?.remark || '').trim();
+
+    if (!invDate || !title || !roleName || Number.isNaN(amount)) {
+      return res.status(400).json({ success: false, message: 'Date, Title, Amount, and Role are required' });
+    }
+    const info = db.prepare(`
+      INSERT INTO investments (inv_date, title, amount, role_name, remark)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(invDate, title, amount, roleName, remark);
+    const created = db.prepare('SELECT * FROM investments WHERE id = ?').get(info.lastInsertRowid);
+    res.json({ success: true, message: 'Investment entry saved successfully!', id: info.lastInsertRowid, data: created });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/investments/:id', (req, res) => {
+  try {
+    const existing = db.prepare('SELECT * FROM investments WHERE id = ?').get(req.params.id);
+    if (!existing) return res.status(404).json({ success: false, message: 'Investment entry not found' });
+
+    const invDate = req.body?.inv_date !== undefined ? String(req.body.inv_date).trim() : existing.inv_date;
+    const title = req.body?.title !== undefined ? String(req.body.title).trim() : existing.title;
+    const amount = req.body?.amount !== undefined ? Number(req.body.amount) : Number(existing.amount);
+    const roleName = req.body?.role_name !== undefined ? String(req.body.role_name).trim() : existing.role_name;
+    const remark = req.body?.remark !== undefined ? String(req.body.remark).trim() : (existing.remark || '');
+
+    if (!invDate || !title || !roleName || Number.isNaN(amount)) {
+      return res.status(400).json({ success: false, message: 'Date, Title, Amount, and Role are required' });
+    }
+
+    db.prepare(`
+      UPDATE investments
+      SET inv_date = ?, title = ?, amount = ?, role_name = ?, remark = ?, updated_at = CURRENT_TIMESTAMP
+      WHERE id = ?
+    `).run(invDate, title, amount, roleName, remark, req.params.id);
+
+    const updated = db.prepare('SELECT * FROM investments WHERE id = ?').get(req.params.id);
+    res.json({ success: true, message: 'Investment entry updated successfully!', data: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/investments/:id', (req, res) => {
+  try {
+    db.prepare('DELETE FROM investments WHERE id = ?').run(req.params.id);
+    res.json({ success: true, message: 'Investment entry deleted successfully!' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ==========================================================
 // 1 TO 1 GROUP CHAT APP ENDPOINTS
 // ==========================================================
 

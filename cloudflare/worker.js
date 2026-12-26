@@ -127,6 +127,20 @@ async function ensureD1Database(db) {
       try {
         await db.prepare("ALTER TABLE dashboard_notes ADD COLUMN qr_url TEXT DEFAULT ''").run();
       } catch (e) {}
+      try {
+        await db.prepare(`
+          CREATE TABLE IF NOT EXISTS investments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            inv_date TEXT NOT NULL,
+            title TEXT NOT NULL,
+            amount REAL NOT NULL DEFAULT 0,
+            role_name TEXT NOT NULL,
+            remark TEXT DEFAULT '',
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+        `).run();
+      } catch (e) {}
       await ensureIndexes(db);
       isD1Initialized = true;
       return;
@@ -575,6 +589,20 @@ async function ensureD1Database(db) {
         id INTEGER PRIMARY KEY CHECK (id = 1),
         content TEXT DEFAULT '',
         qr_url TEXT DEFAULT '',
+        updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
+    `).run();
+
+    // 22. Investment Module Table
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS investments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        inv_date TEXT NOT NULL,
+        title TEXT NOT NULL,
+        amount REAL NOT NULL DEFAULT 0,
+        role_name TEXT NOT NULL,
+        remark TEXT DEFAULT '',
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
     `).run();
@@ -3353,6 +3381,111 @@ export default {
         return new Response(JSON.stringify({
           success: true,
           message: 'OPS task deleted successfully'
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // ==========================================================
+      // INVESTMENT MODULE ENDPOINTS
+      // ==========================================================
+      if (path === '/api/investments/list' && method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim();
+        let query = 'SELECT * FROM investments WHERE 1=1';
+        const params = [];
+        if (q) {
+          query += ' AND (title LIKE ? OR role_name LIKE ? OR remark LIKE ? OR inv_date LIKE ?)';
+          const term = `%${q}%`;
+          params.push(term, term, term, term);
+        }
+        query += ' ORDER BY inv_date DESC, id DESC';
+        const stmt = params.length > 0 ? env.DB.prepare(query).bind(...params) : env.DB.prepare(query);
+        const result = await stmt.all();
+        return new Response(JSON.stringify({
+          success: true,
+          data: result.results || []
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' }
+        });
+      }
+
+      if (path === '/api/investments' && method === 'POST') {
+        const body = await request.json();
+        const invDate = String(body.inv_date || '').trim();
+        const title = String(body.title || '').trim();
+        const amount = Number(body.amount);
+        const roleName = String(body.role_name || '').trim();
+        const remark = String(body.remark || '').trim();
+
+        if (!invDate || !title || !roleName || Number.isNaN(amount)) {
+          return new Response(JSON.stringify({ success: false, message: 'Date, Title, Amount, and Role are required' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const res = await env.DB.prepare(`
+          INSERT INTO investments (inv_date, title, amount, role_name, remark)
+          VALUES (?, ?, ?, ?, ?)
+        `).bind(invDate, title, amount, roleName, remark).run();
+
+        const created = await env.DB.prepare('SELECT * FROM investments WHERE id = ?').bind(res.meta?.last_row_id).first();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'Investment entry saved successfully!',
+          id: res.meta?.last_row_id,
+          data: created
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (path.startsWith('/api/investments/') && method === 'PUT') {
+        const id = path.split('/')[3];
+        const existing = await env.DB.prepare('SELECT * FROM investments WHERE id = ?').bind(id).first();
+        if (!existing) {
+          return new Response(JSON.stringify({ success: false, message: 'Investment entry not found' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const body = await request.json();
+        const invDate = body.inv_date !== undefined ? String(body.inv_date).trim() : existing.inv_date;
+        const title = body.title !== undefined ? String(body.title).trim() : existing.title;
+        const amount = body.amount !== undefined ? Number(body.amount) : Number(existing.amount);
+        const roleName = body.role_name !== undefined ? String(body.role_name).trim() : existing.role_name;
+        const remark = body.remark !== undefined ? String(body.remark).trim() : (existing.remark || '');
+
+        if (!invDate || !title || !roleName || Number.isNaN(amount)) {
+          return new Response(JSON.stringify({ success: false, message: 'Date, Title, Amount, and Role are required' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        await env.DB.prepare(`
+          UPDATE investments
+          SET inv_date = ?, title = ?, amount = ?, role_name = ?, remark = ?, updated_at = CURRENT_TIMESTAMP
+          WHERE id = ?
+        `).bind(invDate, title, amount, roleName, remark, id).run();
+
+        const updated = await env.DB.prepare('SELECT * FROM investments WHERE id = ?').bind(id).first();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'Investment entry updated successfully!',
+          data: updated
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (path.startsWith('/api/investments/') && method === 'DELETE') {
+        const id = path.split('/')[3];
+        await env.DB.prepare('DELETE FROM investments WHERE id = ?').bind(id).run();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'Investment entry deleted successfully!'
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });

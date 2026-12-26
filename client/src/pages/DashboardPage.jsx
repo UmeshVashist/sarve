@@ -250,6 +250,12 @@ export default function DashboardPage({ onSelectOption }) {
       title: 'OPS Task',
       tag: 'Operations & Tasks',
       isPrimary: true
+    },
+    {
+      id: 'investment',
+      title: 'Investment',
+      tag: 'Finance & Tracking',
+      isPrimary: true
     }
   ];
 

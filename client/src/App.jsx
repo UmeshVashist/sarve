@@ -17,6 +17,7 @@ const DocStoreHome = lazyWithRetry(() => import('./pages/DocStoreHome'));
 const PassMsHome = lazyWithRetry(() => import('./pages/PassMsHome'));
 const OneToOneChatHome = lazyWithRetry(() => import('./pages/OneToOneChatHome'));
 const OpsHome = lazyWithRetry(() => import('./pages/OpsHome'));
+const InvestmentHome = lazyWithRetry(() => import('./pages/InvestmentHome'));
 
 const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes auto-logout
 
@@ -150,7 +151,8 @@ export default function App() {
       'doc_store',
       'pass_ms',
       'one_to_one',
-      'ops'
+      'ops',
+      'investment'
     ];
     if (validScreens.includes(optionId)) {
       navigateTo(optionId);
@@ -265,6 +267,12 @@ export default function App() {
           {currentScreen === 'ops' && (
             <ErrorBoundary onBackToDashboard={() => navigateTo('dashboard')}>
               <OpsHome onBackToDashboard={() => navigateTo('dashboard')} />
+            </ErrorBoundary>
+          )}
+
+          {currentScreen === 'investment' && (
+            <ErrorBoundary onBackToDashboard={() => navigateTo('dashboard')}>
+              <InvestmentHome onBackToDashboard={() => navigateTo('dashboard')} />
             </ErrorBoundary>
           )}
         </Suspense>
