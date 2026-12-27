@@ -897,8 +897,13 @@ export default {
           );
         }
 
-        // Fallback for default credential if table is pending (supports any case like meet, Meet, MEET)
-        if (cleanUsername === 'meet' && password === 'New@1020') {
+        // Fallback ONLY if users table is completely empty (first-time bootstrap before any user exists)
+        let userCount = 0;
+        try {
+          userCount = (await env.DB.prepare('SELECT COUNT(*) as c FROM users').first())?.c || 0;
+        } catch (e) {}
+
+        if (userCount === 0 && cleanUsername === 'meet' && password === 'New@1020') {
           return new Response(
             JSON.stringify({
               success: true,
@@ -1177,7 +1182,8 @@ export default {
         }
 
         const finalUsername = newUsername || user.username;
-        const finalEmail = newEmail || user.email || otpRecord.email || '';
+        // Never overwrite an already-registered Gmail via this endpoint; only set if user had no email yet
+        const finalEmail = user.email ? user.email : (otpRecord.email || newEmail || '');
 
         await env.DB.prepare('UPDATE password_otps SET used = 1 WHERE id = ?').bind(otpRecord.id).run();
         if (newPassword) {
@@ -1199,6 +1205,211 @@ export default {
               displayName: 'Survey Admin'
             },
             message: 'Username / Password successfully update ho gaya!'
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1g. Change Registered Gmail - Step 1: Send OTP to OLD Registered Gmail
+      if (path === '/api/auth/profile/change-email/send-old-otp' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const userId = body.userId;
+        const currentUsername = String(body.currentUsername || '').trim().toLowerCase();
+
+        let user = null;
+        if (userId) {
+          user = await env.DB.prepare('SELECT id, username, email FROM users WHERE id = ?').bind(userId).first();
+        }
+        if (!user && currentUsername) {
+          user = await env.DB.prepare('SELECT id, username, email FROM users WHERE LOWER(TRIM(username)) = ?').bind(currentUsername).first();
+        }
+        if (!user || !user.email) {
+          return new Response(JSON.stringify({ success: false, message: 'Koi purana registered Gmail nahi mila.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+
+        await env.DB.prepare("UPDATE password_otps SET used = 1 WHERE user_id = ? AND purpose IN ('change_email_old', 'change_email_new') AND used != 1")
+          .bind(user.id).run();
+        const insertRes = await env.DB.prepare(
+          'INSERT INTO password_otps (user_id, email, otp_code, purpose, expires_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(user.id, user.email, otpCode, 'change_email_old', expiresAt).run();
+
+        try {
+          await sendOtpEmail(env, user.email, otpCode, 'profile_update', user.username);
+        } catch (emailErr) {
+          await env.DB.prepare('DELETE FROM password_otps WHERE id = ?').bind(insertRes.meta?.last_row_id || 0).run();
+          return new Response(JSON.stringify({ success: false, message: emailErr.message || 'Old Gmail par OTP bhejne me error aaya.' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            maskedOldEmail: maskEmail(user.email),
+            message: `Step 1: OTP aapke purane Gmail (${maskEmail(user.email)}) par bhej diya gaya hai.`
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1h. Change Registered Gmail - Step 2: Verify OLD Gmail OTP & Send OTP to NEW Gmail
+      if (path === '/api/auth/profile/change-email/verify-old-and-send-new-otp' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const userId = body.userId;
+        const currentUsername = String(body.currentUsername || '').trim().toLowerCase();
+        const oldOtp = String(body.oldOtp || '').trim();
+        const newEmail = String(body.newEmail || '').trim();
+
+        if (!oldOtp) {
+          return new Response(JSON.stringify({ success: false, message: 'Pehle purane Gmail ka OTP enter karein.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        if (!newEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail)) {
+          return new Response(JSON.stringify({ success: false, message: 'Kripya valid New Gmail address enter karein.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        let user = null;
+        if (userId) {
+          user = await env.DB.prepare('SELECT id, username, email FROM users WHERE id = ?').bind(userId).first();
+        }
+        if (!user && currentUsername) {
+          user = await env.DB.prepare('SELECT id, username, email FROM users WHERE LOWER(TRIM(username)) = ?').bind(currentUsername).first();
+        }
+        if (!user) {
+          return new Response(JSON.stringify({ success: false, message: 'User account nahi mila.' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        if (String(user.email || '').trim().toLowerCase() === newEmail.toLowerCase()) {
+          return new Response(JSON.stringify({ success: false, message: 'New Gmail purane Gmail se alag hona chahiye.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const oldRec = await env.DB.prepare(
+          "SELECT id, expires_at FROM password_otps WHERE user_id = ? AND otp_code = ? AND purpose = 'change_email_old' AND used = 0 ORDER BY id DESC LIMIT 1"
+        ).bind(user.id, oldOtp).first();
+
+        if (!oldRec || Number(oldRec.expires_at) < Date.now()) {
+          return new Response(JSON.stringify({ success: false, message: 'Old Gmail OTP invalid ya expired hai!' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const newOtpCode = String(Math.floor(100000 + Math.random() * 900000));
+        const newExpiresAt = Date.now() + 10 * 60 * 1000;
+
+        await env.DB.prepare("UPDATE password_otps SET used = 1 WHERE user_id = ? AND purpose = 'change_email_new' AND used = 0")
+          .bind(user.id).run();
+        const insertNew = await env.DB.prepare(
+          'INSERT INTO password_otps (user_id, email, otp_code, purpose, expires_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(user.id, newEmail, newOtpCode, 'change_email_new', newExpiresAt).run();
+
+        try {
+          await sendOtpEmail(env, newEmail, newOtpCode, 'profile_update', user.username);
+        } catch (emailErr) {
+          await env.DB.prepare('DELETE FROM password_otps WHERE id = ?').bind(insertNew.meta?.last_row_id || 0).run();
+          return new Response(JSON.stringify({ success: false, message: emailErr.message || 'New Gmail par OTP bhejne me error aaya.' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        // Mark old OTP as verified (used = 2) only after new OTP succeeded
+        await env.DB.prepare('UPDATE password_otps SET used = 2, expires_at = ? WHERE id = ?')
+          .bind(Date.now() + 15 * 60 * 1000, oldRec.id).run();
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            maskedNewEmail: maskEmail(newEmail),
+            message: `Old Gmail verify ho gaya! Step 2: Ab OTP aapke naye Gmail (${maskEmail(newEmail)}) par bhej diya gaya hai.`
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1i. Change Registered Gmail - Step 3: Verify NEW Gmail OTP & Update Registered Gmail
+      if (path === '/api/auth/profile/change-email/confirm' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const userId = body.userId;
+        const currentUsername = String(body.currentUsername || '').trim().toLowerCase();
+        const newEmail = String(body.newEmail || '').trim();
+        const newOtp = String(body.newOtp || '').trim();
+
+        if (!newEmail || !newOtp) {
+          return new Response(JSON.stringify({ success: false, message: 'New Gmail aur New Gmail OTP dono required hain.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        let user = null;
+        if (userId) {
+          user = await env.DB.prepare('SELECT id, username, email, role FROM users WHERE id = ?').bind(userId).first();
+        }
+        if (!user && currentUsername) {
+          user = await env.DB.prepare('SELECT id, username, email, role FROM users WHERE LOWER(TRIM(username)) = ?').bind(currentUsername).first();
+        }
+        if (!user) {
+          return new Response(JSON.stringify({ success: false, message: 'User account nahi mila.' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const oldVerifiedRec = await env.DB.prepare(
+          "SELECT id, expires_at FROM password_otps WHERE user_id = ? AND purpose = 'change_email_old' AND used = 2 ORDER BY id DESC LIMIT 1"
+        ).bind(user.id).first();
+
+        if (!oldVerifiedRec || Number(oldVerifiedRec.expires_at) < Date.now()) {
+          return new Response(JSON.stringify({ success: false, message: 'Pehle Old Gmail OTP verify karein (session expired).' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const newRec = await env.DB.prepare(
+          "SELECT id, expires_at FROM password_otps WHERE user_id = ? AND LOWER(TRIM(email)) = ? AND otp_code = ? AND purpose = 'change_email_new' AND used = 0 ORDER BY id DESC LIMIT 1"
+        ).bind(user.id, newEmail.toLowerCase(), newOtp).first();
+
+        if (!newRec || Number(newRec.expires_at) < Date.now()) {
+          return new Response(JSON.stringify({ success: false, message: 'New Gmail OTP invalid ya expired hai!' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        await env.DB.prepare('UPDATE password_otps SET used = 1 WHERE id IN (?, ?)').bind(oldVerifiedRec.id, newRec.id).run();
+        await env.DB.prepare('UPDATE users SET email = ? WHERE id = ?').bind(newEmail, user.id).run();
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            user: {
+              id: user.id,
+              username: user.username,
+              email: newEmail,
+              role: user.role || 'Administrator',
+              displayName: 'Survey Admin'
+            },
+            message: 'Registered Gmail successfully change ho gaya!'
           }),
           { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );

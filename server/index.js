@@ -133,8 +133,9 @@ app.post('/api/auth/login', (req, res) => {
     });
   }
 
-  // Fallback for default admin (case-insensitive meet)
-  if (cleanUsername === 'meet' && password === 'New@1020') {
+  // Fallback ONLY if users table has 0 rows
+  const userCount = db.prepare('SELECT COUNT(*) as c FROM users').get()?.c || 0;
+  if (userCount === 0 && cleanUsername === 'meet' && password === 'New@1020') {
     return res.json({
       success: true,
       token: 'survey-auth-session-token-default',
@@ -277,7 +278,7 @@ app.post('/api/auth/profile/update', (req, res) => {
     if (dup) return res.status(409).json({ success: false, message: 'Ye username pehle se use me hai.' });
   }
   const finalUsername = cleanNewUser || user.username;
-  const finalEmail = String(newEmail || '').trim() || user.email || rec.email || '';
+  const finalEmail = user.email ? user.email : (rec.email || String(newEmail || '').trim() || '');
   db.prepare('UPDATE password_otps SET used = 1 WHERE id = ?').run(rec.id);
   if (newPassword) {
     if (String(newPassword).length < 6) return res.status(400).json({ success: false, message: 'Password kam se kam 6 characters ka hona chahiye.' });
@@ -286,6 +287,65 @@ app.post('/api/auth/profile/update', (req, res) => {
     db.prepare('UPDATE users SET username = ?, email = ? WHERE id = ?').run(finalUsername, finalEmail, user.id);
   }
   res.json({ success: true, user: { id: user.id, username: finalUsername, email: finalEmail, role: user.role || 'Administrator', displayName: 'Survey Admin' }, message: 'Profile updated successfully!' });
+});
+
+app.post('/api/auth/profile/change-email/send-old-otp', async (req, res) => {
+  const { userId, currentUsername } = req.body || {};
+  let user = userId ? db.prepare('SELECT id, username, email FROM users WHERE id = ?').get(userId) : null;
+  if (!user && currentUsername) user = db.prepare('SELECT id, username, email FROM users WHERE LOWER(TRIM(username)) = ?').get(String(currentUsername).trim().toLowerCase());
+  if (!user || !user.email) return res.status(400).json({ success: false, message: 'Koi purana registered Gmail nahi mila.' });
+  const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const expiresAt = Date.now() + 10 * 60 * 1000;
+  db.prepare("UPDATE password_otps SET used = 1 WHERE user_id = ? AND purpose IN ('change_email_old', 'change_email_new') AND used != 1").run(user.id);
+  const info = db.prepare('INSERT INTO password_otps (user_id, email, otp_code, purpose, expires_at) VALUES (?, ?, ?, ?, ?)').run(user.id, user.email, otpCode, 'change_email_old', expiresAt);
+  try {
+    await sendLocalOtpEmail(user.email, otpCode, 'profile_update', user.username);
+    res.json({ success: true, maskedOldEmail: maskEmailLocal(user.email), message: `Step 1: OTP aapke purane Gmail (${maskEmailLocal(user.email)}) par bhej diya gaya hai.` });
+  } catch (err) {
+    db.prepare('DELETE FROM password_otps WHERE id = ?').run(info.lastInsertRowid);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/auth/profile/change-email/verify-old-and-send-new-otp', async (req, res) => {
+  const { userId, currentUsername, oldOtp, newEmail } = req.body || {};
+  const cleanNewEmail = String(newEmail || '').trim();
+  if (!oldOtp) return res.status(400).json({ success: false, message: 'Old Gmail OTP required hai.' });
+  if (!cleanNewEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanNewEmail)) return res.status(400).json({ success: false, message: 'Valid New Gmail enter karein.' });
+  let user = userId ? db.prepare('SELECT id, username, email FROM users WHERE id = ?').get(userId) : null;
+  if (!user && currentUsername) user = db.prepare('SELECT id, username, email FROM users WHERE LOWER(TRIM(username)) = ?').get(String(currentUsername).trim().toLowerCase());
+  if (!user) return res.status(404).json({ success: false, message: 'User nahi mila.' });
+  if (String(user.email || '').trim().toLowerCase() === cleanNewEmail.toLowerCase()) return res.status(400).json({ success: false, message: 'New Gmail purane Gmail se alag hona chahiye.' });
+  const oldRec = db.prepare("SELECT id, expires_at FROM password_otps WHERE user_id = ? AND otp_code = ? AND purpose = 'change_email_old' AND used = 0 ORDER BY id DESC LIMIT 1").get(user.id, String(oldOtp).trim());
+  if (!oldRec || Number(oldRec.expires_at) < Date.now()) return res.status(400).json({ success: false, message: 'Old Gmail OTP invalid ya expired hai!' });
+  const newOtpCode = String(Math.floor(100000 + Math.random() * 900000));
+  const newExpiresAt = Date.now() + 10 * 60 * 1000;
+  db.prepare("UPDATE password_otps SET used = 1 WHERE user_id = ? AND purpose = 'change_email_new' AND used = 0").run(user.id);
+  const info = db.prepare('INSERT INTO password_otps (user_id, email, otp_code, purpose, expires_at) VALUES (?, ?, ?, ?, ?)').run(user.id, cleanNewEmail, newOtpCode, 'change_email_new', newExpiresAt);
+  try {
+    await sendLocalOtpEmail(cleanNewEmail, newOtpCode, 'profile_update', user.username);
+    db.prepare('UPDATE password_otps SET used = 2, expires_at = ? WHERE id = ?').run(Date.now() + 15 * 60 * 1000, oldRec.id);
+    res.json({ success: true, maskedNewEmail: maskEmailLocal(cleanNewEmail), message: `Old Gmail verify ho gaya! Ab OTP naye Gmail (${maskEmailLocal(cleanNewEmail)}) par bheja gaya hai.` });
+  } catch (err) {
+    db.prepare('DELETE FROM password_otps WHERE id = ?').run(info.lastInsertRowid);
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/auth/profile/change-email/confirm', (req, res) => {
+  const { userId, currentUsername, newEmail, newOtp } = req.body || {};
+  const cleanNewEmail = String(newEmail || '').trim();
+  if (!cleanNewEmail || !newOtp) return res.status(400).json({ success: false, message: 'New Gmail aur OTP required hain.' });
+  let user = userId ? db.prepare('SELECT id, username, email, role FROM users WHERE id = ?').get(userId) : null;
+  if (!user && currentUsername) user = db.prepare('SELECT id, username, email, role FROM users WHERE LOWER(TRIM(username)) = ?').get(String(currentUsername).trim().toLowerCase());
+  if (!user) return res.status(404).json({ success: false, message: 'User nahi mila.' });
+  const oldVerified = db.prepare("SELECT id, expires_at FROM password_otps WHERE user_id = ? AND purpose = 'change_email_old' AND used = 2 ORDER BY id DESC LIMIT 1").get(user.id);
+  if (!oldVerified || Number(oldVerified.expires_at) < Date.now()) return res.status(400).json({ success: false, message: 'Pehle Old Gmail OTP verify karein.' });
+  const newRec = db.prepare("SELECT id, expires_at FROM password_otps WHERE user_id = ? AND LOWER(TRIM(email)) = ? AND otp_code = ? AND purpose = 'change_email_new' AND used = 0 ORDER BY id DESC LIMIT 1").get(user.id, cleanNewEmail.toLowerCase(), String(newOtp).trim());
+  if (!newRec || Number(newRec.expires_at) < Date.now()) return res.status(400).json({ success: false, message: 'New Gmail OTP invalid ya expired hai!' });
+  db.prepare('UPDATE password_otps SET used = 1 WHERE id IN (?, ?)').run(oldVerified.id, newRec.id);
+  db.prepare('UPDATE users SET email = ? WHERE id = ?').run(cleanNewEmail, user.id);
+  res.json({ success: true, user: { id: user.id, username: user.username, email: cleanNewEmail, role: user.role || 'Administrator', displayName: 'Survey Admin' }, message: 'Registered Gmail successfully change ho gaya!' });
 });
 
 // 2. Check UT/CT No uniqueness (query param ?no=...)

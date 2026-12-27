@@ -50,12 +50,7 @@ export default function LoginPage({ onLoginSuccess }) {
         setError(data.message || 'Invalid username or password!');
       }
     } catch (err) {
-      // Fallback local check if offline (ONLY case-insensitive meet)
-      if (cleanUser === 'meet' && password === 'New@1020') {
-        onLoginSuccess({ username: 'meet', email: '', role: 'Administrator', displayName: 'Survey Admin' });
-      } else {
-        setError('Server connection failed or invalid credentials. Check if backend is running.');
-      }
+      setError('Server connection failed. Please check your internet or backend.');
     } finally {
       setLoading(false);
     }
