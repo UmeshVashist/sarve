@@ -282,6 +282,12 @@ export default function DashboardPage({ onSelectOption }) {
       title: 'Investment',
       tag: 'Finance & Tracking',
       isPrimary: true
+    },
+    {
+      id: 'api',
+      title: 'API',
+      tag: 'Endpoints & Keys',
+      isPrimary: true
     }
   ];
 

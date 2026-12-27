@@ -226,6 +226,18 @@ async function ensureD1Database(db) {
         `).run();
       } catch (e) {}
       try {
+        await db.prepare(`
+          CREATE TABLE IF NOT EXISTS api_entries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            title TEXT NOT NULL,
+            url TEXT NOT NULL,
+            api_key TEXT NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+        `).run();
+      } catch (e) {}
+      try {
         await db.prepare("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''").run();
       } catch (e) {}
       try {
@@ -4106,6 +4118,94 @@ export default {
         return new Response(JSON.stringify({
           success: true,
           message: 'Investment entry deleted successfully!'
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      // ==========================================================
+      // API MODULE ENDPOINTS
+      // ==========================================================
+      if (path === '/api/apis/list' && method === 'GET') {
+        const q = (url.searchParams.get('q') || '').trim();
+        let query = 'SELECT * FROM api_entries WHERE 1=1';
+        const params = [];
+        if (q) {
+          query += ' AND LOWER(title) LIKE LOWER(?)';
+          params.push(`%${q}%`);
+        }
+        query += ' ORDER BY id DESC';
+        const { results } = await env.DB.prepare(query).bind(...params).all();
+        return new Response(JSON.stringify({ success: true, data: results || [] }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json', 'Cache-Control': 'no-cache, no-store, must-revalidate' }
+        });
+      }
+
+      if (path === '/api/apis' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const title = String(body.title || '').trim();
+        const apiUrl = String(body.url || '').trim();
+        const apiKey = String(body.api_key || '').trim();
+
+        if (!title || !apiUrl || !apiKey) {
+          return new Response(JSON.stringify({ success: false, message: 'Title, URL aur Key teeno required hain!' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        const result = await env.DB.prepare(
+          'INSERT INTO api_entries (title, url, api_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(title, apiUrl, apiKey, nowIso, nowIso).run();
+
+        const created = await env.DB.prepare('SELECT * FROM api_entries WHERE id = ?')
+          .bind(result.meta?.last_row_id || 0).first();
+
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'API entry saved successfully!',
+          data: created
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (path.startsWith('/api/apis/') && method === 'PUT') {
+        const id = path.split('/')[3];
+        const body = await request.json().catch(() => ({}));
+        const title = String(body.title || '').trim();
+        const apiUrl = String(body.url || '').trim();
+        const apiKey = String(body.api_key || '').trim();
+
+        if (!title || !apiUrl || !apiKey) {
+          return new Response(JSON.stringify({ success: false, message: 'Title, URL aur Key teeno required hain!' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const nowIso = new Date().toISOString();
+        await env.DB.prepare(
+          'UPDATE api_entries SET title = ?, url = ?, api_key = ?, updated_at = ? WHERE id = ?'
+        ).bind(title, apiUrl, apiKey, nowIso, id).run();
+
+        const updated = await env.DB.prepare('SELECT * FROM api_entries WHERE id = ?').bind(id).first();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'API entry updated successfully!',
+          data: updated
+        }), {
+          headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+        });
+      }
+
+      if (path.startsWith('/api/apis/') && method === 'DELETE') {
+        const id = path.split('/')[3];
+        await env.DB.prepare('DELETE FROM api_entries WHERE id = ?').bind(id).run();
+        return new Response(JSON.stringify({
+          success: true,
+          message: 'API entry deleted successfully!'
         }), {
           headers: { ...corsHeaders, 'Content-Type': 'application/json' }
         });

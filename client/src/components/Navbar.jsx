@@ -1,5 +1,5 @@
 import React from 'react';
-import { LogOut, User, ShieldCheck, Scale, Users, LayoutDashboard, Globe, Compass, Briefcase, FolderArchive, Key, MessageSquare, TrendingUp } from 'lucide-react';
+import { LogOut, User, ShieldCheck, Scale, Users, LayoutDashboard, Globe, Compass, Briefcase, FolderArchive, Key, MessageSquare, TrendingUp, Code2 } from 'lucide-react';
 
 const NAV_MODULES = [
   { id: 'prisoner', short: 'PS', full: 'Prisoner Survey', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
@@ -12,7 +12,8 @@ const NAV_MODULES = [
   { id: 'pass_ms', short: 'PM', full: 'Pass MS', bg: '#EDE9FE', color: '#7C3AED', border: '#DDD6FE' },
   { id: 'one_to_one', short: '1 to 1', full: '1 to 1', bg: '#DCFCE7', color: '#15803D', border: '#86EFAC' },
   { id: 'ops', short: 'OT', full: 'OPS Task', bg: '#DBEAFE', color: '#1D4ED8', border: '#BFDBFE' },
-  { id: 'investment', short: 'INV', full: 'Investment', bg: '#DCFCE7', color: '#15803D', border: '#86EFAC' }
+  { id: 'investment', short: 'INV', full: 'Investment', bg: '#DCFCE7', color: '#15803D', border: '#86EFAC' },
+  { id: 'api', short: 'API', full: 'API', bg: '#E0F2FE', color: '#0369A1', border: '#BAE6FD' }
 ];
 
 export default function Navbar({ user, currentScreen = 'dashboard', onLogout, onHomeClick, onNavigateModule, onProfileClick }) {
@@ -127,6 +128,16 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
           color: '#15803D',
           border: '#86EFAC',
           icon: TrendingUp
+        };
+      case 'api':
+        return {
+          title: 'API Module',
+          badgeText: 'API',
+          subtitle: 'API Endpoints, URLs & Keys Manager',
+          bg: '#E0F2FE',
+          color: '#0369A1',
+          border: '#BAE6FD',
+          icon: Code2
         };
       default:
         return {

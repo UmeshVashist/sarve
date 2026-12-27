@@ -2924,6 +2924,71 @@ app.delete('/api/investments/:id', (req, res) => {
 });
 
 // ==========================================================
+// API MODULE ENDPOINTS
+// ==========================================================
+app.get('/api/apis/list', (req, res) => {
+  try {
+    const q = (req.query.q || '').trim();
+    let query = 'SELECT * FROM api_entries WHERE 1=1';
+    const params = [];
+    if (q) {
+      query += ' AND LOWER(title) LIKE LOWER(?)';
+      params.push(`%${q}%`);
+    }
+    query += ' ORDER BY id DESC';
+    const rows = db.prepare(query).all(...params);
+    res.json({ success: true, data: rows });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.post('/api/apis', (req, res) => {
+  try {
+    const title = String(req.body?.title || '').trim();
+    const apiUrl = String(req.body?.url || '').trim();
+    const apiKey = String(req.body?.api_key || '').trim();
+    if (!title || !apiUrl || !apiKey) {
+      return res.status(400).json({ success: false, message: 'Title, URL aur Key teeno required hain!' });
+    }
+    const nowIso = new Date().toISOString();
+    const info = db.prepare('INSERT INTO api_entries (title, url, api_key, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+      .run(title, apiUrl, apiKey, nowIso, nowIso);
+    const created = db.prepare('SELECT * FROM api_entries WHERE id = ?').get(info.lastInsertRowid);
+    res.json({ success: true, message: 'API entry saved successfully!', data: created });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.put('/api/apis/:id', (req, res) => {
+  try {
+    const title = String(req.body?.title || '').trim();
+    const apiUrl = String(req.body?.url || '').trim();
+    const apiKey = String(req.body?.api_key || '').trim();
+    if (!title || !apiUrl || !apiKey) {
+      return res.status(400).json({ success: false, message: 'Title, URL aur Key teeno required hain!' });
+    }
+    const nowIso = new Date().toISOString();
+    db.prepare('UPDATE api_entries SET title = ?, url = ?, api_key = ?, updated_at = ? WHERE id = ?')
+      .run(title, apiUrl, apiKey, nowIso, req.params.id);
+    const updated = db.prepare('SELECT * FROM api_entries WHERE id = ?').get(req.params.id);
+    res.json({ success: true, message: 'API entry updated successfully!', data: updated });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+app.delete('/api/apis/:id', (req, res) => {
+  try {
+    db.prepare('DELETE FROM api_entries WHERE id = ?').run(req.params.id);
+    res.json({ success: true, message: 'API entry deleted successfully!' });
+  } catch (err) {
+    res.status(500).json({ success: false, message: err.message });
+  }
+});
+
+// ==========================================================
 // 1 TO 1 GROUP CHAT APP ENDPOINTS
 // ==========================================================
 
