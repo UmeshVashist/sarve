@@ -219,24 +219,7 @@ export default function LoginPage({ onLoginSuccess }) {
             </div>
 
             <div className="form-group">
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <label className="form-label" style={{ marginBottom: 0 }}>Password</label>
-                <button
-                  type="button"
-                  onClick={openForgotMode}
-                  style={{
-                    background: 'none',
-                    border: 'none',
-                    padding: 0,
-                    fontSize: '12.5px',
-                    fontWeight: 700,
-                    color: '#2563EB',
-                    cursor: 'pointer'
-                  }}
-                >
-                  Forgot Password?
-                </button>
-              </div>
+              <label className="form-label">Password</label>
               <div className="input-with-icon">
                 <Lock size={18} className="input-icon" />
                 <input
@@ -262,6 +245,24 @@ export default function LoginPage({ onLoginSuccess }) {
               <span>{loading ? 'Authenticating...' : 'Sign In to Portal'}</span>
               <ArrowRight size={18} />
             </button>
+
+            <div style={{ textAlign: 'center', marginTop: '14px' }}>
+              <button
+                type="button"
+                onClick={openForgotMode}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  padding: '4px 8px',
+                  fontSize: '13px',
+                  fontWeight: 700,
+                  color: '#2563EB',
+                  cursor: 'pointer'
+                }}
+              >
+                Forgot Password?
+              </button>
+            </div>
           </form>
         ) : forgotStep === 1 ? (
           <form onSubmit={handleSendForgotOtp}>

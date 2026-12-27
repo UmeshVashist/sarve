@@ -465,33 +465,23 @@ export default function ProfileModal({ isOpen, onClose, user, onUpdateUser }) {
 
           {activeTab === 'credentials' ? (
             <form onSubmit={handleSaveChanges}>
-              {/* Gmail Field */}
-              <div className="form-group" style={{ marginBottom: '14px' }}>
-                <label className="form-label" style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <span>Gmail Address (for OTP)</span>
-                  {registeredEmail && (
-                    <span style={{ fontSize: '11px', color: '#16A34A', fontWeight: 700 }}>Registered</span>
-                  )}
-                </label>
-                <div className="input-with-icon">
-                  <Mail size={17} className="input-icon" />
-                  <input
-                    type="email"
-                    className="form-control"
-                    placeholder="yourname@gmail.com"
-                    value={registeredEmail || emailInput}
-                    onChange={(e) => setEmailInput(e.target.value)}
-                    readOnly={Boolean(registeredEmail)}
-                    style={registeredEmail ? { background: '#F1F5F9', color: '#475569', cursor: 'not-allowed' } : {}}
-                    required
-                  />
+              {/* Gmail Field (only shown if no Gmail is registered yet) */}
+              {!registeredEmail && (
+                <div className="form-group" style={{ marginBottom: '14px' }}>
+                  <label className="form-label">Gmail Address (for OTP)</label>
+                  <div className="input-with-icon">
+                    <Mail size={17} className="input-icon" />
+                    <input
+                      type="email"
+                      className="form-control"
+                      placeholder="yourname@gmail.com"
+                      value={emailInput}
+                      onChange={(e) => setEmailInput(e.target.value)}
+                      required
+                    />
+                  </div>
                 </div>
-                {registeredEmail && (
-                  <p style={{ margin: '4px 0 0', fontSize: '11.5px', color: '#64748B' }}>
-                    Gmail change karne ke liye upar <strong>"Change Registered Gmail"</strong> tab use karein (Old + New Gmail OTP zaroori hai).
-                  </p>
-                )}
-              </div>
+              )}
 
               {/* Username Field */}
               <div className="form-group" style={{ marginBottom: '14px' }}>
