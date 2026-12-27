@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback, Suspense } from 'react
 import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import Navbar from './components/Navbar';
+import ProfileModal from './components/ProfileModal';
 import ErrorBoundary from './components/ErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import { closeAllTrackedDocWindows } from './utils/docWindowTracker';
@@ -51,6 +52,7 @@ export default function App() {
     return localStorage.getItem('survey_current_screen') || localStorage.getItem('sarve_current_screen') || 'dashboard';
   });
   const [toastMessage, setToastMessage] = useState('');
+  const [showProfileModal, setShowProfileModal] = useState(false);
   const lastActiveRef = useRef(Date.now());
 
   // Clean up any legacy offline cache data keys from browser localStorage
@@ -93,6 +95,7 @@ export default function App() {
 
   const handleLogout = useCallback((reason = '') => {
     closeAllTrackedDocWindows();
+    setShowProfileModal(false);
     setUser(null);
     try {
       localStorage.removeItem('survey_user');
@@ -176,6 +179,21 @@ export default function App() {
         onLogout={handleLogout}
         onHomeClick={() => navigateTo('dashboard')}
         onNavigateModule={navigateTo}
+        onProfileClick={() => setShowProfileModal(true)}
+      />
+
+      <ProfileModal
+        isOpen={showProfileModal}
+        onClose={() => setShowProfileModal(false)}
+        user={user}
+        onUpdateUser={(updatedUser) => {
+          setUser(updatedUser);
+          try {
+            localStorage.setItem('survey_user', JSON.stringify(updatedUser));
+          } catch (e) {}
+          setToastMessage('Profile (Username / Password) successfully update ho gaya!');
+          setTimeout(() => setToastMessage(''), 4000);
+        }}
       />
 
       {/* Optional Toast Notification */}

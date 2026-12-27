@@ -20,6 +20,90 @@ const ADVOCATE_STANDARD_KEYS = [
   'parivi_assistance_knowledge', 'remarks'
 ];
 
+function maskEmail(email = '') {
+  const clean = String(email || '').trim();
+  const atIdx = clean.indexOf('@');
+  if (atIdx <= 1) return clean;
+  const local = clean.slice(0, atIdx);
+  const domain = clean.slice(atIdx);
+  return `${local[0]}${'*'.repeat(Math.min(5, Math.max(2, local.length - 1)))}${domain}`;
+}
+
+async function sendOtpEmail(env, toEmail, otpCode, purpose, username = '') {
+  const isReset = purpose === 'forgot_password';
+  const subject = isReset
+    ? `Legal Survey Portal - Password Reset OTP (${otpCode})`
+    : `Legal Survey Portal - Profile Update OTP (${otpCode})`;
+
+  const actionLabel = isReset ? 'reset your password' : 'update your username/password';
+  const text = `Hello ${username || 'User'},\n\nYour 6-digit OTP to ${actionLabel} on Legal Survey Portal is: ${otpCode}\n\nThis OTP is valid for 10 minutes. Do not share it with anyone.\n\n- Legal Survey Portal`;
+  const html = `
+    <div style="font-family:Arial,sans-serif;max-width:480px;margin:0 auto;padding:24px;border:1px solid #e2e8f0;border-radius:12px;background:#ffffff;">
+      <h2 style="margin:0 0 12px;color:#0f172a;font-size:20px;">Legal Survey Portal</h2>
+      <p style="margin:0 0 16px;color:#475569;font-size:14px;">Hello <strong>${username || 'User'}</strong>, use the 6-digit OTP below to ${actionLabel}:</p>
+      <div style="text-align:center;margin:20px 0;padding:16px;background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;">
+        <span style="font-size:30px;font-weight:800;letter-spacing:6px;color:#1d4ed8;">${otpCode}</span>
+      </div>
+      <p style="margin:0;color:#64748b;font-size:12px;">This OTP expires in 10 minutes. If you did not request this, please ignore this email.</p>
+    </div>
+  `;
+
+  if (env.EMAIL_WEBHOOK_URL) {
+    const res = await fetch(env.EMAIL_WEBHOOK_URL, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to: toEmail, subject, text, html, otp: otpCode, purpose, username })
+    });
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      throw new Error(`Email webhook failed (${res.status}): ${errText || 'Check EMAIL_WEBHOOK_URL'}`);
+    }
+    return true;
+  }
+
+  if (env.RESEND_API_KEY) {
+    const from = env.EMAIL_FROM || 'Legal Survey Portal <onboarding@resend.dev>';
+    const res = await fetch('https://api.resend.com/emails', {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${env.RESEND_API_KEY}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ from, to: [toEmail], subject, html, text })
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData?.message || `Resend API failed (${res.status})`);
+    }
+    return true;
+  }
+
+  if (env.BREVO_API_KEY) {
+    const senderEmail = env.EMAIL_FROM_ADDRESS || 'noreply@surveypage.app';
+    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: {
+        'api-key': env.BREVO_API_KEY,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({
+        sender: { name: 'Legal Survey Portal', email: senderEmail },
+        to: [{ email: toEmail }],
+        subject,
+        htmlContent: html,
+        textContent: text
+      })
+    });
+    if (!res.ok) {
+      const errData = await res.json().catch(() => ({}));
+      throw new Error(errData?.message || `Brevo API failed (${res.status})`);
+    }
+    return true;
+  }
+
+  throw new Error('Gmail OTP service is not configured yet. Please add EMAIL_WEBHOOK_URL (Google Apps Script) or RESEND_API_KEY in Cloudflare Worker secrets.');
+}
+
 function extractAdvocateCustomAnswers(data, existingCustom = {}) {
   let custom = { ...existingCustom };
   if (data?.custom_answers) {
@@ -141,6 +225,23 @@ async function ensureD1Database(db) {
           );
         `).run();
       } catch (e) {}
+      try {
+        await db.prepare("ALTER TABLE users ADD COLUMN email TEXT DEFAULT ''").run();
+      } catch (e) {}
+      try {
+        await db.prepare(`
+          CREATE TABLE IF NOT EXISTS password_otps (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            email TEXT NOT NULL,
+            otp_code TEXT NOT NULL,
+            purpose TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            used INTEGER DEFAULT 0,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+          );
+        `).run();
+      } catch (e) {}
       await ensureIndexes(db);
       isD1Initialized = true;
       return;
@@ -152,12 +253,25 @@ async function ensureD1Database(db) {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         username TEXT UNIQUE NOT NULL,
         password TEXT NOT NULL,
+        email TEXT DEFAULT '',
         role TEXT DEFAULT 'Administrator',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP
       );
     `).run();
     await db.prepare(`
       INSERT OR IGNORE INTO users (username, password, role) VALUES ('meet', 'New@1020', 'Administrator');
+    `).run();
+    await db.prepare(`
+      CREATE TABLE IF NOT EXISTS password_otps (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id INTEGER NOT NULL,
+        email TEXT NOT NULL,
+        otp_code TEXT NOT NULL,
+        purpose TEXT NOT NULL,
+        expires_at INTEGER NOT NULL,
+        used INTEGER DEFAULT 0,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+      );
     `).run();
 
     // 2. Case types table
@@ -760,7 +874,7 @@ export default {
         let user = null;
         try {
           user = await env.DB.prepare(
-            'SELECT id, username, role FROM users WHERE LOWER(TRIM(username)) = ? AND password = ?'
+            'SELECT id, username, role, email FROM users WHERE LOWER(TRIM(username)) = ? AND password = ?'
           ).bind(cleanUsername, password).first();
         } catch (dbErr) {
           console.warn('Users table query failed or not created yet:', dbErr);
@@ -771,7 +885,13 @@ export default {
             JSON.stringify({
               success: true,
               token: 'survey-auth-d1-token-' + user.id,
-              user: { id: user.id, username: user.username, role: user.role || 'Administrator', displayName: 'Survey Admin' }
+              user: {
+                id: user.id,
+                username: user.username,
+                email: user.email || '',
+                role: user.role || 'Administrator',
+                displayName: 'Survey Admin'
+              }
             }),
             { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
@@ -783,7 +903,7 @@ export default {
             JSON.stringify({
               success: true,
               token: 'survey-auth-cloudflare-d1-token',
-              user: { username: 'meet', role: 'Administrator', displayName: 'Survey Admin' }
+              user: { username: 'meet', email: '', role: 'Administrator', displayName: 'Survey Admin' }
             }),
             { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
           );
@@ -792,6 +912,295 @@ export default {
         return new Response(
           JSON.stringify({ success: false, message: 'Invalid Username or Password!' }),
           { status: 401, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1b. Get Profile
+      if (path === '/api/auth/profile' && method === 'GET') {
+        const userId = url.searchParams.get('userId');
+        const username = (url.searchParams.get('username') || '').trim().toLowerCase();
+        let user = null;
+        if (userId) {
+          user = await env.DB.prepare('SELECT id, username, email, role FROM users WHERE id = ?').bind(userId).first();
+        }
+        if (!user && username) {
+          user = await env.DB.prepare('SELECT id, username, email, role FROM users WHERE LOWER(TRIM(username)) = ?').bind(username).first();
+        }
+        if (!user) {
+          return new Response(JSON.stringify({ success: false, message: 'User not found.' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        return new Response(
+          JSON.stringify({
+            success: true,
+            user: { id: user.id, username: user.username, email: user.email || '', role: user.role || 'Administrator', displayName: 'Survey Admin' }
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1c. Forgot Password - Send OTP to registered Gmail
+      if (path === '/api/auth/forgot-password/send-otp' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const identifier = String(body.identifier || '').trim().toLowerCase();
+        if (!identifier) {
+          return new Response(JSON.stringify({ success: false, message: 'Username ya Gmail enter karein.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const user = await env.DB.prepare(
+          'SELECT id, username, email FROM users WHERE LOWER(TRIM(username)) = ? OR LOWER(TRIM(email)) = ?'
+        ).bind(identifier, identifier).first();
+
+        if (!user) {
+          return new Response(JSON.stringify({ success: false, message: 'Is Username ya Gmail se koi account nahi mila.' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const targetEmail = String(user.email || env.ADMIN_RECOVERY_EMAIL || '').trim();
+        if (!targetEmail || !targetEmail.includes('@')) {
+          return new Response(
+            JSON.stringify({ success: false, message: 'Is account par koi Gmail registered nahi hai. Pehle Dashboard Profile me Gmail save karein.' }),
+            { status: 400, headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+          );
+        }
+
+        const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+
+        await env.DB.prepare("UPDATE password_otps SET used = 1 WHERE user_id = ? AND purpose = 'forgot_password' AND used = 0")
+          .bind(user.id).run();
+        const insertRes = await env.DB.prepare(
+          'INSERT INTO password_otps (user_id, email, otp_code, purpose, expires_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(user.id, targetEmail, otpCode, 'forgot_password', expiresAt).run();
+
+        try {
+          await sendOtpEmail(env, targetEmail, otpCode, 'forgot_password', user.username);
+        } catch (emailErr) {
+          await env.DB.prepare('DELETE FROM password_otps WHERE id = ?').bind(insertRes.meta?.last_row_id || 0).run();
+          return new Response(JSON.stringify({ success: false, message: emailErr.message || 'OTP email bhejne me error aaya.' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            maskedEmail: maskEmail(targetEmail),
+            message: `6-digit OTP aapke Gmail (${maskEmail(targetEmail)}) par bhej diya gaya hai.`
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1d. Forgot Password - Verify OTP & Reset Password
+      if (path === '/api/auth/forgot-password/reset' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const identifier = String(body.identifier || '').trim().toLowerCase();
+        const otp = String(body.otp || '').trim();
+        const newPassword = String(body.newPassword || '');
+
+        if (!identifier || !otp || !newPassword) {
+          return new Response(JSON.stringify({ success: false, message: 'Username/Gmail, OTP aur New Password sabhi required hain.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        if (newPassword.length < 6) {
+          return new Response(JSON.stringify({ success: false, message: 'Password kam se kam 6 characters ka hona chahiye.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const user = await env.DB.prepare(
+          'SELECT id, username FROM users WHERE LOWER(TRIM(username)) = ? OR LOWER(TRIM(email)) = ?'
+        ).bind(identifier, identifier).first();
+
+        if (!user) {
+          return new Response(JSON.stringify({ success: false, message: 'Account nahi mila.' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const otpRecord = await env.DB.prepare(
+          "SELECT id, expires_at FROM password_otps WHERE user_id = ? AND otp_code = ? AND purpose = 'forgot_password' AND used = 0 ORDER BY id DESC LIMIT 1"
+        ).bind(user.id, otp).first();
+
+        if (!otpRecord || Number(otpRecord.expires_at) < Date.now()) {
+          return new Response(JSON.stringify({ success: false, message: 'Invalid ya expired OTP! Kripya naya OTP mangwayein.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        await env.DB.prepare('UPDATE password_otps SET used = 1 WHERE id = ?').bind(otpRecord.id).run();
+        await env.DB.prepare('UPDATE users SET password = ? WHERE id = ?').bind(newPassword, user.id).run();
+
+        return new Response(
+          JSON.stringify({ success: true, message: 'Password successfully reset ho gaya! Ab aap naye password se login kar sakte hain.' }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1e. Profile Update - Send OTP to Gmail
+      if (path === '/api/auth/profile/send-otp' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const userId = body.userId;
+        const currentUsername = String(body.currentUsername || '').trim().toLowerCase();
+        const inputEmail = String(body.email || '').trim();
+
+        let user = null;
+        if (userId) {
+          user = await env.DB.prepare('SELECT id, username, email FROM users WHERE id = ?').bind(userId).first();
+        }
+        if (!user && currentUsername) {
+          user = await env.DB.prepare('SELECT id, username, email FROM users WHERE LOWER(TRIM(username)) = ?').bind(currentUsername).first();
+        }
+        if (!user) {
+          return new Response(JSON.stringify({ success: false, message: 'User account nahi mila.' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        // If user already has a registered Gmail, always send OTP there for security; otherwise use provided Gmail
+        const sendToEmail = String(user.email || '').trim() || inputEmail;
+        if (!sendToEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(sendToEmail)) {
+          return new Response(JSON.stringify({ success: false, message: 'Kripya valid Gmail address enter karein.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const otpCode = String(Math.floor(100000 + Math.random() * 900000));
+        const expiresAt = Date.now() + 10 * 60 * 1000;
+
+        await env.DB.prepare("UPDATE password_otps SET used = 1 WHERE user_id = ? AND purpose = 'profile_update' AND used = 0")
+          .bind(user.id).run();
+        const insertRes = await env.DB.prepare(
+          'INSERT INTO password_otps (user_id, email, otp_code, purpose, expires_at) VALUES (?, ?, ?, ?, ?)'
+        ).bind(user.id, sendToEmail, otpCode, 'profile_update', expiresAt).run();
+
+        try {
+          await sendOtpEmail(env, sendToEmail, otpCode, 'profile_update', user.username);
+        } catch (emailErr) {
+          await env.DB.prepare('DELETE FROM password_otps WHERE id = ?').bind(insertRes.meta?.last_row_id || 0).run();
+          return new Response(JSON.stringify({ success: false, message: emailErr.message || 'OTP email bhejne me error aaya.' }), {
+            status: 500,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            maskedEmail: maskEmail(sendToEmail),
+            message: `6-digit OTP aapke Gmail (${maskEmail(sendToEmail)}) par bhej diya gaya hai.`
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
+        );
+      }
+
+      // 1f. Profile Update - Verify OTP & Update Username / Password / Gmail
+      if (path === '/api/auth/profile/update' && method === 'POST') {
+        const body = await request.json().catch(() => ({}));
+        const userId = body.userId;
+        const currentUsername = String(body.currentUsername || '').trim().toLowerCase();
+        const otp = String(body.otp || '').trim();
+        const newUsername = String(body.newUsername || '').trim();
+        const newPassword = String(body.newPassword || '');
+        const newEmail = String(body.newEmail || '').trim();
+
+        if (!otp) {
+          return new Response(JSON.stringify({ success: false, message: 'Gmail OTP ke bina username ya password change nahi ho sakta.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        let user = null;
+        if (userId) {
+          user = await env.DB.prepare('SELECT id, username, email, role FROM users WHERE id = ?').bind(userId).first();
+        }
+        if (!user && currentUsername) {
+          user = await env.DB.prepare('SELECT id, username, email, role FROM users WHERE LOWER(TRIM(username)) = ?').bind(currentUsername).first();
+        }
+        if (!user) {
+          return new Response(JSON.stringify({ success: false, message: 'User account nahi mila.' }), {
+            status: 404,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        const otpRecord = await env.DB.prepare(
+          "SELECT id, email, expires_at FROM password_otps WHERE user_id = ? AND otp_code = ? AND purpose = 'profile_update' AND used = 0 ORDER BY id DESC LIMIT 1"
+        ).bind(user.id, otp).first();
+
+        if (!otpRecord || Number(otpRecord.expires_at) < Date.now()) {
+          return new Response(JSON.stringify({ success: false, message: 'Invalid ya expired OTP! Without valid OTP profile update nahi hoga.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        if (newUsername && newUsername.toLowerCase() === 'sarve') {
+          return new Response(JSON.stringify({ success: false, message: 'Ye username allowed nahi hai.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+        if (newPassword && newPassword.length < 6) {
+          return new Response(JSON.stringify({ success: false, message: 'New password kam se kam 6 characters ka hona chahiye.' }), {
+            status: 400,
+            headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+          });
+        }
+
+        if (newUsername && newUsername.toLowerCase() !== String(user.username).trim().toLowerCase()) {
+          const dup = await env.DB.prepare('SELECT id FROM users WHERE LOWER(TRIM(username)) = ? AND id != ?')
+            .bind(newUsername.toLowerCase(), user.id).first();
+          if (dup) {
+            return new Response(JSON.stringify({ success: false, message: 'Ye username pehle se use me hai.' }), {
+              status: 409,
+              headers: { ...corsHeaders, 'Content-Type': 'application/json' }
+            });
+          }
+        }
+
+        const finalUsername = newUsername || user.username;
+        const finalEmail = newEmail || user.email || otpRecord.email || '';
+
+        await env.DB.prepare('UPDATE password_otps SET used = 1 WHERE id = ?').bind(otpRecord.id).run();
+        if (newPassword) {
+          await env.DB.prepare('UPDATE users SET username = ?, password = ?, email = ? WHERE id = ?')
+            .bind(finalUsername, newPassword, finalEmail, user.id).run();
+        } else {
+          await env.DB.prepare('UPDATE users SET username = ?, email = ? WHERE id = ?')
+            .bind(finalUsername, finalEmail, user.id).run();
+        }
+
+        return new Response(
+          JSON.stringify({
+            success: true,
+            user: {
+              id: user.id,
+              username: finalUsername,
+              email: finalEmail,
+              role: user.role || 'Administrator',
+              displayName: 'Survey Admin'
+            },
+            message: 'Username / Password successfully update ho gaya!'
+          }),
+          { headers: { ...corsHeaders, 'Content-Type': 'application/json' } }
         );
       }
 

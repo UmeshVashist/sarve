@@ -15,7 +15,7 @@ const NAV_MODULES = [
   { id: 'investment', short: 'INV', full: 'Investment', bg: '#DCFCE7', color: '#15803D', border: '#86EFAC' }
 ];
 
-export default function Navbar({ user, currentScreen = 'dashboard', onLogout, onHomeClick, onNavigateModule }) {
+export default function Navbar({ user, currentScreen = 'dashboard', onLogout, onHomeClick, onNavigateModule, onProfileClick }) {
   const getModuleConfig = () => {
     switch (currentScreen) {
       case 'prisoner':
@@ -231,7 +231,13 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
 
       <div className="header-actions">
         {user && (
-          <div className="user-badge">
+          <button
+            type="button"
+            className="user-badge"
+            onClick={onProfileClick}
+            title="Profile & Security Settings (Change Username / Password)"
+            style={{ cursor: 'pointer', border: '1px solid #E2E8F0', background: '#FFFFFF' }}
+          >
             <span className="user-avatar">
               <User size={14} />
             </span>
@@ -239,7 +245,7 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
             <span className="user-active-tag" style={{ fontSize: '11px', color: '#16A34A', display: 'flex', alignItems: 'center', gap: '3px' }}>
               <ShieldCheck size={13} /> Active
             </span>
-          </div>
+          </button>
         )}
 
         <button className="btn-logout" onClick={onLogout} title="Sign Out">
