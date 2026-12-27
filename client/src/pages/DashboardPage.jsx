@@ -10,8 +10,32 @@ function normalizeUrl(raw) {
   return `https://${trimmed}`;
 }
 
+function formatLastEdited(raw) {
+  if (!raw) return '';
+  try {
+    const str = String(raw).trim();
+    // Handle SQLite UTC format "YYYY-MM-DD HH:MM:SS" if not ISO
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(str)
+      ? str.replace(' ', 'T') + 'Z'
+      : str;
+    const d = new Date(normalized);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.toLocaleString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: true
+    });
+  } catch {
+    return '';
+  }
+}
+
 export default function DashboardPage({ onSelectOption }) {
   const [noteText, setNoteText] = useState('');
+  const [noteUpdatedAt, setNoteUpdatedAt] = useState(null);
   const [qrUrl, setQrUrl] = useState('');
   const [loadingNote, setLoadingNote] = useState(false);
   const [loadingQr, setLoadingQr] = useState(false);
@@ -53,6 +77,7 @@ export default function DashboardPage({ onSelectOption }) {
       const data = await res.json();
       if (data.success) {
         setNoteText(data.content || '');
+        setNoteUpdatedAt(data.updated_at || null);
         if (!showFeedback) {
           setQrUrl(data.qr_url || '');
         }
@@ -106,6 +131,7 @@ export default function DashboardPage({ onSelectOption }) {
       });
       const data = await res.json();
       if (data.success) {
+        if (data.updated_at) setNoteUpdatedAt(data.updated_at);
         showStatus(feedbackLabel);
       } else {
         showStatus('Save failed');
@@ -315,11 +341,13 @@ export default function DashboardPage({ onSelectOption }) {
             }}
           />
 
-          {/* Icon-Only Action Buttons Row (Copy, Refresh, Clear) */}
+          {/* Icon-Only Action Buttons Row (Copy, Refresh, Clear) + Last Edited */}
           <div style={{
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: '8px',
             marginTop: '10px'
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
@@ -395,19 +423,36 @@ export default function DashboardPage({ onSelectOption }) {
               </button>
             </div>
 
-            {noteStatus && (
-              <span style={{
-                fontSize: '12px',
-                fontWeight: 700,
-                color: '#0F172A',
-                background: '#F1F5F9',
-                padding: '4px 10px',
-                borderRadius: '999px',
-                border: '1px solid #E2E8F0'
-              }}>
-                {noteStatus}
-              </span>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              {noteUpdatedAt && formatLastEdited(noteUpdatedAt) && (
+                <span style={{
+                  fontSize: '11.5px',
+                  fontWeight: 600,
+                  color: '#64748B',
+                  background: '#F8FAFC',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: '1px solid #E2E8F0',
+                  whiteSpace: 'nowrap'
+                }}>
+                  Last edited: {formatLastEdited(noteUpdatedAt)}
+                </span>
+              )}
+
+              {noteStatus && (
+                <span style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  color: '#0F172A',
+                  background: '#F1F5F9',
+                  padding: '4px 10px',
+                  borderRadius: '999px',
+                  border: '1px solid #E2E8F0'
+                }}>
+                  {noteStatus}
+                </span>
+              )}
+            </div>
           </div>
         </div>
 
