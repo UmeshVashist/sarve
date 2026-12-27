@@ -181,13 +181,13 @@ export default function ApiHome({ onBackToDashboard }) {
       )}
 
       {/* Top Bar */}
-      <div className="survey-top-bar">
-        <button type="button" className="btn-back" onClick={onBackToDashboard}>
+      <div className="page-top-nav">
+        <button type="button" className="btn-back-nav" onClick={onBackToDashboard}>
           <ArrowLeft size={16} />
           <span>Back to All Categories</span>
         </button>
 
-        <button type="button" className="btn-refresh" onClick={() => fetchApis(searchQuery)} disabled={loading}>
+        <button type="button" className="btn-back-nav" onClick={() => fetchApis(searchQuery)} disabled={loading}>
           <RefreshCw size={15} className={loading ? 'spin' : ''} />
           <span>Refresh</span>
         </button>
@@ -341,16 +341,16 @@ export default function ApiHome({ onBackToDashboard }) {
           overflow: 'hidden'
         }}
       >
-        <div style={{ maxHeight: '440px', overflowY: 'auto', overflowX: 'auto' }}>
-          <table className="records-table" style={{ width: '100%', borderCollapse: 'collapse' }}>
-            <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F8FAFC' }}>
-              <tr>
+        <div style={{ maxHeight: '440px', overflowY: 'auto', overflowX: 'auto', background: '#FFFFFF' }}>
+          <table className="survey-table" style={{ width: '100%', borderCollapse: 'collapse', background: '#FFFFFF' }}>
+            <thead style={{ position: 'sticky', top: 0, zIndex: 2, background: '#F8FAFC', boxShadow: '0 1px 0 #E2E8F0' }}>
+              <tr style={{ background: '#F8FAFC', borderBottom: '1.5px solid #E2E8F0' }}>
                 <th style={{ width: '60px', textAlign: 'center' }}>#</th>
-                <th>TITLE</th>
+                <th>Title</th>
                 <th>URL</th>
-                <th>API KEY</th>
-                <th style={{ width: '130px' }}>ADDED DATE</th>
-                <th style={{ width: '130px', textAlign: 'center' }}>ACTIONS</th>
+                <th>API Key</th>
+                <th style={{ width: '130px' }}>Added Date</th>
+                <th style={{ width: '130px', textAlign: 'center' }}>Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -479,35 +479,18 @@ export default function ApiHome({ onBackToDashboard }) {
                         <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
                           <button
                             type="button"
+                            className="btn-doc-action"
                             onClick={() => openEditModal(item)}
                             title="Edit"
-                            style={{
-                              padding: '6px 9px',
-                              borderRadius: '8px',
-                              border: '1px solid #BFDBFE',
-                              background: '#EFF6FF',
-                              color: '#2563EB',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center'
-                            }}
+                            style={{ color: '#2563EB', borderColor: '#BFDBFE', background: '#EFF6FF' }}
                           >
                             <Edit3 size={15} />
                           </button>
                           <button
                             type="button"
+                            className="btn-doc-action delete"
                             onClick={() => handleDelete(item)}
                             title="Delete"
-                            style={{
-                              padding: '6px 9px',
-                              borderRadius: '8px',
-                              border: '1px solid #FECACA',
-                              background: '#FEF2F2',
-                              color: '#DC2626',
-                              cursor: 'pointer',
-                              display: 'inline-flex',
-                              alignItems: 'center'
-                            }}
                           >
                             <Trash2 size={15} />
                           </button>
