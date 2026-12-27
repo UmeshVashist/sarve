@@ -169,12 +169,12 @@ export default function ApiHome({ onBackToDashboard }) {
 
   return (
     <div className="survey-page-container animate-fade-in">
-      {/* Floating Toast */}
+      {/* Floating Toast Notification */}
       {toast && (
-        <div className={`floating-toast ${toast.type === 'error' ? 'floating-toast-error' : 'floating-toast-success'}`}>
+        <div className={`doc-status-banner ${toast.type === 'error' ? 'error' : 'success'} animate-fade-in`}>
           {toast.type === 'error' ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}
           <span>{toast.text}</span>
-          <button type="button" onClick={() => setToast(null)} style={{ background: 'none', border: 'none', color: 'inherit', cursor: 'pointer', marginLeft: '6px' }}>
+          <button type="button" className="banner-close-btn" onClick={() => setToast(null)}>
             <X size={15} />
           </button>
         </div>
