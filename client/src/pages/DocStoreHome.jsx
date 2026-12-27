@@ -9,6 +9,7 @@ import {
   Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil, FilePlus, MoreVertical
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
+import { openTrackedDocWindow } from '../utils/docWindowTracker';
 import {
   isEditableTextFile,
   isEditableWordFile,
@@ -1288,15 +1289,18 @@ export default function DocStoreHome({ onBackToDashboard }) {
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
                         {/* Preview in new tab */}
-                        <a
-                          href={`${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}`}
-                          target="_blank"
-                          rel="noreferrer"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            openTrackedDocWindow(
+                              `${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}`
+                            )
+                          }
                           className="btn-doc-action"
                           title="Preview / Open in new tab"
                         >
                           <Eye size={15} />
-                        </a>
+                        </button>
 
                         {/* Live Edit Button (ONLY for TXT and Word files) */}
                         {isEditableDocument(file.file_name) && (

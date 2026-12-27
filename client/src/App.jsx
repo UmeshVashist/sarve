@@ -4,6 +4,7 @@ import DashboardPage from './pages/DashboardPage';
 import Navbar from './components/Navbar';
 import ErrorBoundary from './components/ErrorBoundary';
 import { lazyWithRetry } from './utils/lazyWithRetry';
+import { closeAllTrackedDocWindows } from './utils/docWindowTracker';
 import './App.css';
 
 // Code-split heavy page views with auto-retry and cache-bust recovery
@@ -91,6 +92,7 @@ export default function App() {
   };
 
   const handleLogout = useCallback((reason = '') => {
+    closeAllTrackedDocWindows();
     setUser(null);
     try {
       localStorage.removeItem('survey_user');
