@@ -164,10 +164,6 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
         <span className="brand-badge">SURVEY</span>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            {currentScreen !== 'dashboard' && (
-              <span className="brand-title">Legal Survey Portal</span>
-            )}
-
             {/* Active Module Pill */}
             <span
               className="nav-module-pill"
@@ -190,9 +186,6 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
               <span className="module-title-short">{currentMod.badgeText}</span>
             </span>
           </div>
-          {currentScreen !== 'dashboard' && (
-            <div className="brand-subtitle">{currentMod.subtitle}</div>
-          )}
         </div>
       </div>
 
