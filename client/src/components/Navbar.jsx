@@ -1,5 +1,5 @@
 import React from 'react';
-import { LogOut, User, ShieldCheck, Scale, Users, LayoutDashboard, Globe, Compass, Briefcase, FolderArchive, Key, MessageSquare, TrendingUp, Code2 } from 'lucide-react';
+import { LogOut, User, ShieldCheck, Scale, Users, LayoutDashboard, Globe, Compass, Briefcase, FolderArchive, Key, MessageSquare, TrendingUp, Code2, Clock } from 'lucide-react';
 
 const NAV_MODULES = [
   { id: 'prisoner', short: 'PS', full: 'Prisoner Survey', bg: '#EFF6FF', color: '#1D4ED8', border: '#BFDBFE' },
@@ -16,7 +16,7 @@ const NAV_MODULES = [
   { id: 'api', short: 'API', full: 'API', bg: '#E0F2FE', color: '#0369A1', border: '#BAE6FD' }
 ];
 
-export default function Navbar({ user, currentScreen = 'dashboard', onLogout, onHomeClick, onNavigateModule, onProfileClick }) {
+export default function Navbar({ user, currentScreen = 'dashboard', onLogout, onHomeClick, onNavigateModule, onProfileClick, fastAutoLogout = true, onToggleAutoLogout }) {
   const getModuleConfig = () => {
     switch (currentScreen) {
       case 'prisoner':
@@ -164,7 +164,9 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
         <span className="brand-badge">SURVEY</span>
         <div>
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <span className="brand-title">Legal Survey Portal</span>
+            {currentScreen !== 'dashboard' && (
+              <span className="brand-title">Legal Survey Portal</span>
+            )}
 
             {/* Active Module Pill */}
             <span
@@ -188,7 +190,9 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
               <span className="module-title-short">{currentMod.badgeText}</span>
             </span>
           </div>
-          <div className="brand-subtitle">{currentMod.subtitle}</div>
+          {currentScreen !== 'dashboard' && (
+            <div className="brand-subtitle">{currentMod.subtitle}</div>
+          )}
         </div>
       </div>
 
@@ -241,6 +245,56 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
       )}
 
       <div className="header-actions">
+        {onToggleAutoLogout && (
+          <button
+            type="button"
+            onClick={onToggleAutoLogout}
+            title={fastAutoLogout ? 'Auto Logout ON: 10 minutes inactivity (Click for 1 hour)' : 'Auto Logout OFF: 1 hour inactivity (Click for 10 minutes)'}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '7px',
+              padding: '6px 11px',
+              borderRadius: '999px',
+              border: `1.5px solid ${fastAutoLogout ? '#86EFAC' : '#CBD5E1'}`,
+              background: fastAutoLogout ? '#F0FDF4' : '#F8FAFC',
+              color: fastAutoLogout ? '#15803D' : '#475569',
+              fontSize: '12px',
+              fontWeight: 700,
+              cursor: 'pointer',
+              transition: 'all 0.15s ease',
+              whiteSpace: 'nowrap'
+            }}
+          >
+            <Clock size={14} />
+            <span>{fastAutoLogout ? '10m' : '1h'}</span>
+            <span
+              style={{
+                width: '30px',
+                height: '16px',
+                borderRadius: '999px',
+                background: fastAutoLogout ? '#16A34A' : '#94A3B8',
+                position: 'relative',
+                display: 'inline-block',
+                transition: 'background 0.15s ease'
+              }}
+            >
+              <span
+                style={{
+                  position: 'absolute',
+                  top: '2px',
+                  left: fastAutoLogout ? '16px' : '2px',
+                  width: '12px',
+                  height: '12px',
+                  borderRadius: '50%',
+                  background: '#FFFFFF',
+                  transition: 'left 0.15s ease'
+                }}
+              />
+            </span>
+          </button>
+        )}
+
         {user && (
           <button
             type="button"

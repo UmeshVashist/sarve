@@ -22,13 +22,26 @@ const OpsHome = lazyWithRetry(() => import('./pages/OpsHome'));
 const InvestmentHome = lazyWithRetry(() => import('./pages/InvestmentHome'));
 const ApiHome = lazyWithRetry(() => import('./pages/ApiHome'));
 
-const INACTIVITY_TIMEOUT_MS = 10 * 60 * 1000; // 10 minutes auto-logout
+const TEN_MIN_MS = 10 * 60 * 1000;
+const ONE_HOUR_MS = 60 * 60 * 1000;
+
+function getSavedAutoLogoutMode() {
+  try {
+    return localStorage.getItem('survey_fast_logout_10m') !== 'false';
+  } catch {
+    return true;
+  }
+}
 
 export default function App() {
+  const [fastAutoLogout, setFastAutoLogout] = useState(getSavedAutoLogoutMode);
+  const inactivityTimeoutMs = fastAutoLogout ? TEN_MIN_MS : ONE_HOUR_MS;
+
   const [user, setUser] = useState(() => {
     // Check if session expired during tab close / idle
     const lastActive = sessionStorage.getItem('survey_last_active');
-    if (lastActive && Date.now() - Number(lastActive) > INACTIVITY_TIMEOUT_MS) {
+    const initialTimeout = getSavedAutoLogoutMode() ? TEN_MIN_MS : ONE_HOUR_MS;
+    if (lastActive && Date.now() - Number(lastActive) > initialTimeout) {
       sessionStorage.clear();
       localStorage.removeItem('survey_user');
       localStorage.removeItem('sarve_user');
@@ -84,7 +97,7 @@ export default function App() {
   };
 
   const handleLoginSuccess = (userData) => {
-    const updatedUser = { ...userData, username: 'meet' };
+    const updatedUser = { ...userData, username: userData?.username || 'meet' };
     lastActiveRef.current = Date.now();
     try {
       sessionStorage.setItem('survey_last_active', String(Date.now()));
@@ -108,12 +121,13 @@ export default function App() {
     setCurrentScreen('dashboard');
 
     if (reason === 'inactivity') {
-      setToastMessage('Aap 10 minutes tak inactive the, isliye system ne security ke liye auto-logout kar diya hai. Kripya dobara login karein.');
+      const label = fastAutoLogout ? '10 minutes' : '1 hour';
+      setToastMessage(`Aap ${label} tak inactive the, isliye system ne security ke liye auto-logout kar diya hai. Kripya dobara login karein.`);
       setTimeout(() => setToastMessage(''), 7000);
     }
-  }, []);
+  }, [fastAutoLogout]);
 
-  // 10-Minute Inactivity Auto-Logout Tracking
+  // Inactivity Auto-Logout Tracking (10 min when ON, 1 hour when OFF)
   useEffect(() => {
     if (!user) return;
 
@@ -122,6 +136,13 @@ export default function App() {
       sessionStorage.setItem('survey_last_active', String(Date.now()));
     } catch (e) {}
 
+    const checkInactivity = () => {
+      const elapsed = Date.now() - lastActiveRef.current;
+      if (elapsed >= inactivityTimeoutMs) {
+        handleLogout('inactivity');
+      }
+    };
+
     const updateActivity = () => {
       lastActiveRef.current = Date.now();
       try {
@@ -129,22 +150,38 @@ export default function App() {
       } catch (e) {}
     };
 
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkInactivity();
+      }
+    };
+
     const events = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'];
     events.forEach((evt) => window.addEventListener(evt, updateActivity, { passive: true }));
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    window.addEventListener('focus', checkInactivity);
 
-    // Check every 10 seconds if user has been inactive for >= 10 minutes
-    const intervalId = setInterval(() => {
-      const elapsed = Date.now() - lastActiveRef.current;
-      if (elapsed >= INACTIVITY_TIMEOUT_MS) {
-        handleLogout('inactivity');
-      }
-    }, 10000);
+    const intervalId = setInterval(checkInactivity, 10000);
 
     return () => {
       events.forEach((evt) => window.removeEventListener(evt, updateActivity));
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+      window.removeEventListener('focus', checkInactivity);
       clearInterval(intervalId);
     };
-  }, [user, handleLogout]);
+  }, [user, handleLogout, inactivityTimeoutMs]);
+
+  const toggleAutoLogoutMode = () => {
+    setFastAutoLogout((prev) => {
+      const next = !prev;
+      try {
+        localStorage.setItem('survey_fast_logout_10m', String(next));
+      } catch (e) {}
+      setToastMessage(next ? 'Auto-logout ON: 10 minutes inactivity' : 'Auto-logout OFF: 1 hour inactivity');
+      setTimeout(() => setToastMessage(''), 3000);
+      return next;
+    });
+  };
 
   const handleSelectDashboardOption = (optionId) => {
     const validScreens = [
@@ -182,6 +219,8 @@ export default function App() {
         onHomeClick={() => navigateTo('dashboard')}
         onNavigateModule={navigateTo}
         onProfileClick={() => setShowProfileModal(true)}
+        fastAutoLogout={fastAutoLogout}
+        onToggleAutoLogout={toggleAutoLogoutMode}
       />
 
       <ProfileModal

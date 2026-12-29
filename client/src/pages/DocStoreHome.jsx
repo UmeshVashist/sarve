@@ -99,6 +99,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
 
   // Live Document Editor Modal (only for .txt, .doc, .docx)
   const [editingFile, setEditingFile] = useState(null);
+  const [previewFile, setPreviewFile] = useState(null);
   const [editorLoading, setEditorLoading] = useState(false);
   const [editorSaving, setEditorSaving] = useState(false);
   const [editorText, setEditorText] = useState('');
@@ -115,6 +116,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (activeFileMenu) setActiveFileMenu(null);
+        else if (previewFile) setPreviewFile(null);
         else if (renameTarget && !renaming) setRenameTarget(null);
         else if (isCreateDocModalOpen && !createDocSaving) setIsCreateDocModalOpen(false);
         else if (editingFile && !editorSaving) setEditingFile(null);
@@ -1288,16 +1290,12 @@ export default function DocStoreHome({ onBackToDashboard }) {
                     </td>
                     <td style={{ textAlign: 'center' }}>
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                        {/* Preview in new tab */}
+                        {/* Preview in In-App View Modal (auto-closes on logout/inactivity) */}
                         <button
                           type="button"
-                          onClick={() =>
-                            openTrackedDocWindow(
-                              `${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}`
-                            )
-                          }
+                          onClick={() => setPreviewFile(file)}
                           className="btn-doc-action"
-                          title="Preview / Open in new tab"
+                          title="View file"
                         >
                           <Eye size={15} />
                         </button>
@@ -2061,6 +2059,118 @@ export default function DocStoreHome({ onBackToDashboard }) {
             <Trash2 size={14} color="#DC2626" />
             <span>Delete</span>
           </button>
+        </div>,
+        document.body
+      )}
+
+      {/* In-App File View Modal (auto-closes cleanly when session logs out) */}
+      {previewFile && createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 9999,
+            background: 'rgba(15, 23, 42, 0.7)',
+            backdropFilter: 'blur(4px)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: '16px'
+          }}
+          onClick={() => setPreviewFile(null)}
+        >
+          <div
+            className="animate-slide-up"
+            style={{
+              width: '100%',
+              maxWidth: '960px',
+              maxHeight: '90vh',
+              background: '#FFFFFF',
+              borderRadius: '16px',
+              boxShadow: '0 24px 60px rgba(15, 23, 42, 0.35)',
+              border: '1px solid #E2E8F0',
+              overflow: 'hidden',
+              display: 'flex',
+              flexDirection: 'column'
+            }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div
+              style={{
+                padding: '14px 18px',
+                background: '#0F172A',
+                color: '#FFFFFF',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '12px'
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
+                <Eye size={18} color="#38BDF8" style={{ flexShrink: 0 }} />
+                <span style={{ fontWeight: 700, fontSize: '15px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {previewFile.file_name}
+                </span>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadFile(previewFile)}
+                  style={{
+                    padding: '6px 12px',
+                    borderRadius: '8px',
+                    border: 'none',
+                    background: '#2563EB',
+                    color: '#FFFFFF',
+                    fontSize: '12.5px',
+                    fontWeight: 700,
+                    cursor: 'pointer',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: '6px'
+                  }}
+                >
+                  <Download size={14} />
+                  <span>Download</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewFile(null)}
+                  style={{
+                    background: 'rgba(255,255,255,0.14)',
+                    border: 'none',
+                    borderRadius: '8px',
+                    width: '32px',
+                    height: '32px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    color: '#FFFFFF',
+                    cursor: 'pointer'
+                  }}
+                  title="Close"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            <div style={{ flex: 1, background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'auto', minHeight: '420px' }}>
+              {/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(previewFile.file_name || '') ? (
+                <img
+                  src={`${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}`}
+                  alt={previewFile.file_name}
+                  style={{ maxWidth: '100%', maxHeight: '78vh', objectFit: 'contain' }}
+                />
+              ) : (
+                <iframe
+                  src={`${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}`}
+                  title={previewFile.file_name}
+                  style={{ width: '100%', height: '78vh', border: 'none', background: '#FFFFFF' }}
+                />
+              )}
+            </div>
+          </div>
         </div>,
         document.body
       )}
