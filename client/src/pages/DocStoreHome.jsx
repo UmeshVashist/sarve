@@ -2207,8 +2207,9 @@ export default function DocStoreHome({ onBackToDashboard }) {
             <div
               style={{
                 padding: '14px 18px',
-                background: '#0F172A',
-                color: '#FFFFFF',
+                background: '#EAD3F1',
+                color: '#1E293B',
+                borderBottom: '1px solid #D8B4E2',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
@@ -2216,8 +2217,8 @@ export default function DocStoreHome({ onBackToDashboard }) {
               }}
             >
               <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
-                <Eye size={18} color="#38BDF8" style={{ flexShrink: 0 }} />
-                <span style={{ fontWeight: 700, fontSize: '15px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <Eye size={18} color="#6D28D9" style={{ flexShrink: 0 }} />
+                <span style={{ fontWeight: 700, fontSize: '15px', color: '#1E1B4B', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {previewFile.file_name}
                 </span>
               </div>
@@ -2246,24 +2247,24 @@ export default function DocStoreHome({ onBackToDashboard }) {
                     style={{
                       padding: '6px 13px',
                       borderRadius: '9px',
-                      border: previewCopied ? '1px solid #34D399' : '1px solid rgba(255,255,255,0.2)',
+                      border: previewCopied ? '1px solid #10B981' : '1px solid #C4B5FD',
                       background: previewCopied
                         ? 'linear-gradient(135deg, #059669 0%, #10B981 100%)'
-                        : 'linear-gradient(135deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.08) 100%)',
-                      color: '#FFFFFF',
+                        : '#FFFFFF',
+                      color: previewCopied ? '#FFFFFF' : '#4C1D95',
                       fontSize: '12.5px',
                       fontWeight: 700,
                       cursor: previewCopying ? 'wait' : 'pointer',
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: '6px',
-                      boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+                      boxShadow: '0 2px 6px rgba(76, 29, 149, 0.1)',
                       transition: 'all 0.15s ease'
                     }}
-                    title="Copy all document text"
+                    title="Copy document text"
                   >
                     {previewCopied ? <Check size={14} /> : <Copy size={14} />}
-                    <span>{previewCopying ? 'Copying...' : previewCopied ? 'Copied!' : 'Copy All'}</span>
+                    <span>{previewCopying ? 'Copying...' : previewCopied ? 'Copied!' : 'Copy'}</span>
                   </button>
                 )}
 
@@ -2291,7 +2292,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                   type="button"
                   onClick={() => setPreviewFile(null)}
                   style={{
-                    background: 'rgba(255,255,255,0.14)',
+                    background: 'rgba(30, 27, 75, 0.1)',
                     border: 'none',
                     borderRadius: '8px',
                     width: '32px',
@@ -2299,7 +2300,7 @@ export default function DocStoreHome({ onBackToDashboard }) {
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    color: '#FFFFFF',
+                    color: '#1E1B4B',
                     cursor: 'pointer'
                   }}
                   title="Close"
