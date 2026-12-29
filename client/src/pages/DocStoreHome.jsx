@@ -6,7 +6,7 @@ import {
   FileSpreadsheet, Trash2, Download, HardDrive,
   Search, ArrowLeft, RefreshCw, ChevronRight, CheckCircle2,
   AlertCircle, X, Plus, FolderOpen, Database, Eye, ArrowUpLeft,
-  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil, FilePlus, MoreVertical
+  Edit3, Save, Bold, Italic, Underline, List, Heading1, Heading2, Pencil, FilePlus, MoreVertical, Copy, Check
 } from 'lucide-react';
 import { API_BASE_URL } from '../config';
 import { openTrackedDocWindow } from '../utils/docWindowTracker';
@@ -100,6 +100,8 @@ export default function DocStoreHome({ onBackToDashboard }) {
   // Live Document Editor Modal (only for .txt, .doc, .docx)
   const [editingFile, setEditingFile] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
+  const [previewCopied, setPreviewCopied] = useState(false);
+  const [previewCopying, setPreviewCopying] = useState(false);
   const [editorLoading, setEditorLoading] = useState(false);
   const [editorSaving, setEditorSaving] = useState(false);
   const [editorText, setEditorText] = useState('');
@@ -1235,13 +1237,24 @@ export default function DocStoreHome({ onBackToDashboard }) {
                         <span className="doc-type-icon" style={{ flexShrink: 0 }}>{getFileIcon(file.file_name)}</span>
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div
-                            title={file.file_name}
+                            title={`Click to view ${file.file_name}`}
+                            onClick={() => setPreviewFile(file)}
                             style={{
                               fontWeight: 600,
                               color: '#0F172A',
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
-                              textOverflow: 'ellipsis'
+                              textOverflow: 'ellipsis',
+                              cursor: 'pointer',
+                              transition: 'color 0.15s ease'
+                            }}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.color = '#2563EB';
+                              e.currentTarget.style.textDecoration = 'underline';
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.color = '#0F172A';
+                              e.currentTarget.style.textDecoration = 'none';
                             }}
                           >
                             {file.file_name}
@@ -2113,6 +2126,57 @@ export default function DocStoreHome({ onBackToDashboard }) {
                 </span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                {isEditableDocument(previewFile.file_name) && (
+                  <button
+                    type="button"
+                    disabled={previewCopying}
+                    onClick={async () => {
+                      setPreviewCopying(true);
+                      try {
+                        const res = await fetch(`${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}?download=1&_t=${Date.now()}`);
+                        let textToCopy = '';
+                        if (isEditableTextFile(previewFile.file_name)) {
+                          textToCopy = await res.text();
+                        } else {
+                          const blob = await res.blob();
+                          const html = await extractWordToHtml(blob, previewFile.file_name);
+                          const tempDiv = document.createElement('div');
+                          tempDiv.innerHTML = html || '';
+                          textToCopy = tempDiv.innerText || tempDiv.textContent || '';
+                        }
+                        await navigator.clipboard.writeText(textToCopy);
+                        setPreviewCopied(true);
+                        setTimeout(() => setPreviewCopied(false), 2000);
+                      } catch {
+                        showBanner('error', 'File content copy karne me error aaya.');
+                      } finally {
+                        setPreviewCopying(false);
+                      }
+                    }}
+                    style={{
+                      padding: '6px 13px',
+                      borderRadius: '9px',
+                      border: previewCopied ? '1px solid #34D399' : '1px solid rgba(255,255,255,0.2)',
+                      background: previewCopied
+                        ? 'linear-gradient(135deg, #059669 0%, #10B981 100%)'
+                        : 'linear-gradient(135deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.08) 100%)',
+                      color: '#FFFFFF',
+                      fontSize: '12.5px',
+                      fontWeight: 700,
+                      cursor: previewCopying ? 'wait' : 'pointer',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: '6px',
+                      boxShadow: '0 2px 8px rgba(0,0,0,0.18)',
+                      transition: 'all 0.15s ease'
+                    }}
+                    title="Copy all document text"
+                  >
+                    {previewCopied ? <Check size={14} /> : <Copy size={14} />}
+                    <span>{previewCopying ? 'Copying...' : previewCopied ? 'Copied!' : 'Copy All'}</span>
+                  </button>
+                )}
+
                 <button
                   type="button"
                   onClick={() => handleDownloadFile(previewFile)}

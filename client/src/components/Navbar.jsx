@@ -16,7 +16,14 @@ const NAV_MODULES = [
   { id: 'api', short: 'API', full: 'API', bg: '#E0F2FE', color: '#0369A1', border: '#BAE6FD' }
 ];
 
-export default function Navbar({ user, currentScreen = 'dashboard', onLogout, onHomeClick, onNavigateModule, onProfileClick, fastAutoLogout = true, onToggleAutoLogout }) {
+function formatCountdown(totalSec) {
+  const sec = Math.max(0, Number(totalSec) || 0);
+  const mins = Math.floor(sec / 60);
+  const rem = sec % 60;
+  return `${String(mins).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+}
+
+export default function Navbar({ user, currentScreen = 'dashboard', onLogout, onHomeClick, onNavigateModule, onProfileClick, fastAutoLogout = true, remainingSeconds = 600, onToggleAutoLogout }) {
   const getModuleConfig = () => {
     switch (currentScreen) {
       case 'prisoner':
@@ -239,53 +246,67 @@ export default function Navbar({ user, currentScreen = 'dashboard', onLogout, on
 
       <div className="header-actions">
         {onToggleAutoLogout && (
-          <button
-            type="button"
-            onClick={onToggleAutoLogout}
-            title={fastAutoLogout ? 'Auto Logout ON: 10 minutes inactivity (Click for 1 hour)' : 'Auto Logout OFF: 1 hour inactivity (Click for 10 minutes)'}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '7px',
-              padding: '6px 11px',
-              borderRadius: '999px',
-              border: `1.5px solid ${fastAutoLogout ? '#86EFAC' : '#CBD5E1'}`,
-              background: fastAutoLogout ? '#F0FDF4' : '#F8FAFC',
-              color: fastAutoLogout ? '#15803D' : '#475569',
-              fontSize: '12px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              transition: 'all 0.15s ease',
-              whiteSpace: 'nowrap'
-            }}
-          >
-            <Clock size={14} />
-            <span>{fastAutoLogout ? '10m' : '1h'}</span>
-            <span
+          <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '2px' }}>
+            <button
+              type="button"
+              onClick={onToggleAutoLogout}
+              title={fastAutoLogout ? 'Auto Logout ON: 10 minutes inactivity (Click for 1 hour)' : 'Auto Logout OFF: 1 hour inactivity (Click for 10 minutes)'}
               style={{
-                width: '30px',
-                height: '16px',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '7px',
+                padding: '5px 11px',
                 borderRadius: '999px',
-                background: fastAutoLogout ? '#16A34A' : '#94A3B8',
-                position: 'relative',
-                display: 'inline-block',
-                transition: 'background 0.15s ease'
+                border: `1.5px solid ${fastAutoLogout ? '#86EFAC' : '#CBD5E1'}`,
+                background: fastAutoLogout ? '#F0FDF4' : '#F8FAFC',
+                color: fastAutoLogout ? '#15803D' : '#475569',
+                fontSize: '12px',
+                fontWeight: 700,
+                cursor: 'pointer',
+                transition: 'all 0.15s ease',
+                whiteSpace: 'nowrap'
               }}
             >
+              <Clock size={14} />
+              <span>{fastAutoLogout ? '10m' : '1h'}</span>
               <span
                 style={{
-                  position: 'absolute',
-                  top: '2px',
-                  left: fastAutoLogout ? '16px' : '2px',
-                  width: '12px',
-                  height: '12px',
-                  borderRadius: '50%',
-                  background: '#FFFFFF',
-                  transition: 'left 0.15s ease'
+                  width: '30px',
+                  height: '16px',
+                  borderRadius: '999px',
+                  background: fastAutoLogout ? '#16A34A' : '#94A3B8',
+                  position: 'relative',
+                  display: 'inline-block',
+                  transition: 'background 0.15s ease'
                 }}
-              />
+              >
+                <span
+                  style={{
+                    position: 'absolute',
+                    top: '2px',
+                    left: fastAutoLogout ? '16px' : '2px',
+                    width: '12px',
+                    height: '12px',
+                    borderRadius: '50%',
+                    background: '#FFFFFF',
+                    transition: 'left 0.15s ease'
+                  }}
+                />
+              </span>
+            </button>
+            <span
+              style={{
+                fontSize: '10.5px',
+                fontWeight: 700,
+                fontVariantNumeric: 'tabular-nums',
+                color: fastAutoLogout ? '#15803D' : '#475569',
+                lineHeight: 1.1,
+                whiteSpace: 'nowrap'
+              }}
+            >
+              {formatCountdown(remainingSeconds)} left
             </span>
-          </button>
+          </div>
         )}
 
         {user && (

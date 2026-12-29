@@ -67,6 +67,7 @@ export default function App() {
   });
   const [toastMessage, setToastMessage] = useState('');
   const [showProfileModal, setShowProfileModal] = useState(false);
+  const [remainingSeconds, setRemainingSeconds] = useState(() => (getSavedAutoLogoutMode() ? 600 : 3600));
   const lastActiveRef = useRef(Date.now());
 
   // Clean up any legacy offline cache data keys from browser localStorage
@@ -132,21 +133,27 @@ export default function App() {
     if (!user) return;
 
     lastActiveRef.current = Date.now();
+    setRemainingSeconds(Math.ceil(inactivityTimeoutMs / 1000));
     try {
       sessionStorage.setItem('survey_last_active', String(Date.now()));
     } catch (e) {}
 
     const checkInactivity = () => {
       const elapsed = Date.now() - lastActiveRef.current;
+      const leftMs = Math.max(0, inactivityTimeoutMs - elapsed);
+      setRemainingSeconds(Math.ceil(leftMs / 1000));
       if (elapsed >= inactivityTimeoutMs) {
         handleLogout('inactivity');
       }
     };
 
     const updateActivity = () => {
-      lastActiveRef.current = Date.now();
+      const now = Date.now();
+      if (now - lastActiveRef.current < 400) return;
+      lastActiveRef.current = now;
+      setRemainingSeconds(Math.ceil(inactivityTimeoutMs / 1000));
       try {
-        sessionStorage.setItem('survey_last_active', String(Date.now()));
+        sessionStorage.setItem('survey_last_active', String(now));
       } catch (e) {}
     };
 
@@ -161,7 +168,7 @@ export default function App() {
     document.addEventListener('visibilitychange', handleVisibilityOrFocus);
     window.addEventListener('focus', checkInactivity);
 
-    const intervalId = setInterval(checkInactivity, 10000);
+    const intervalId = setInterval(checkInactivity, 1000);
 
     return () => {
       events.forEach((evt) => window.removeEventListener(evt, updateActivity));
@@ -174,8 +181,12 @@ export default function App() {
   const toggleAutoLogoutMode = () => {
     setFastAutoLogout((prev) => {
       const next = !prev;
+      const nextMs = next ? TEN_MIN_MS : ONE_HOUR_MS;
+      lastActiveRef.current = Date.now();
+      setRemainingSeconds(Math.ceil(nextMs / 1000));
       try {
         localStorage.setItem('survey_fast_logout_10m', String(next));
+        sessionStorage.setItem('survey_last_active', String(Date.now()));
       } catch (e) {}
       setToastMessage(next ? 'Auto-logout ON: 10 minutes inactivity' : 'Auto-logout OFF: 1 hour inactivity');
       setTimeout(() => setToastMessage(''), 3000);
@@ -220,6 +231,7 @@ export default function App() {
         onNavigateModule={navigateTo}
         onProfileClick={() => setShowProfileModal(true)}
         fastAutoLogout={fastAutoLogout}
+        remainingSeconds={remainingSeconds}
         onToggleAutoLogout={toggleAutoLogoutMode}
       />
 
