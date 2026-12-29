@@ -100,13 +100,107 @@ export default function DocStoreHome({ onBackToDashboard }) {
   // Live Document Editor Modal (only for .txt, .doc, .docx)
   const [editingFile, setEditingFile] = useState(null);
   const [previewFile, setPreviewFile] = useState(null);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [previewData, setPreviewData] = useState(null); // { kind: 'text'|'html'|'blob', content: string, plainText?: string }
   const [previewCopied, setPreviewCopied] = useState(false);
   const [previewCopying, setPreviewCopying] = useState(false);
+  const previewCacheRef = useRef(new Map());
+  const prefetchTimerRef = useRef(null);
   const [editorLoading, setEditorLoading] = useState(false);
   const [editorSaving, setEditorSaving] = useState(false);
   const [editorText, setEditorText] = useState('');
   const [editorInitialHtml, setEditorInitialHtml] = useState('');
   const editorContentRef = useRef(null);
+
+  // Cleanup preview cache blob URLs on unmount
+  useEffect(() => {
+    const cache = previewCacheRef.current;
+    return () => {
+      if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+      cache.forEach((entry) => {
+        if (entry?.kind === 'blob' && entry.content) {
+          try { URL.revokeObjectURL(entry.content); } catch {}
+        }
+      });
+      cache.clear();
+    };
+  }, []);
+
+  const getPreviewCacheKey = (file) => `${file.file_key}::${file.modified_at || file.created_at || ''}`;
+
+  const loadPreviewContent = async (file) => {
+    const cacheKey = getPreviewCacheKey(file);
+    if (previewCacheRef.current.has(cacheKey)) {
+      return previewCacheRef.current.get(cacheKey);
+    }
+
+    const v = encodeURIComponent(file.modified_at || file.created_at || '1');
+    const url = `${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}?name=${encodeURIComponent(file.file_name)}&v=${v}`;
+    const res = await fetch(url);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    let entry;
+    if (isEditableTextFile(file.file_name) || /\.(csv|json|md|log|xml)$/i.test(file.file_name || '')) {
+      const text = await res.text();
+      entry = { kind: 'text', content: text, plainText: text };
+    } else if (isEditableWordFile(file.file_name)) {
+      const blob = await res.blob();
+      const html = await extractWordToHtml(blob, file.file_name);
+      const tempDiv = document.createElement('div');
+      tempDiv.innerHTML = html || '';
+      const plainText = tempDiv.innerText || tempDiv.textContent || '';
+      entry = { kind: 'html', content: html || '', plainText };
+    } else {
+      const blob = await res.blob();
+      const objectUrl = URL.createObjectURL(blob);
+      entry = { kind: 'blob', content: objectUrl };
+    }
+
+    // Keep cache bounded to 15 most recent files
+    if (previewCacheRef.current.size >= 15) {
+      const oldestKey = previewCacheRef.current.keys().next().value;
+      const oldestVal = previewCacheRef.current.get(oldestKey);
+      if (oldestVal?.kind === 'blob' && oldestVal.content) {
+        try { URL.revokeObjectURL(oldestVal.content); } catch {}
+      }
+      previewCacheRef.current.delete(oldestKey);
+    }
+    previewCacheRef.current.set(cacheKey, entry);
+    return entry;
+  };
+
+  const handleOpenPreview = async (file) => {
+    setPreviewFile(file);
+    setPreviewCopied(false);
+    const cacheKey = getPreviewCacheKey(file);
+    const cached = previewCacheRef.current.get(cacheKey);
+    if (cached) {
+      setPreviewData(cached);
+      setPreviewLoading(false);
+      return;
+    }
+    setPreviewData(null);
+    setPreviewLoading(true);
+    try {
+      const loaded = await loadPreviewContent(file);
+      setPreviewData(loaded);
+    } catch {
+      // Fallback to direct streaming URL in iframe/img if fetch fails
+      const fallbackUrl = `${API_BASE_URL}/api/docs/file/${encodeURIComponent(file.file_key)}?name=${encodeURIComponent(file.file_name)}`;
+      setPreviewData({ kind: 'blob', content: fallbackUrl });
+    } finally {
+      setPreviewLoading(false);
+    }
+  };
+
+  const handlePrefetchFile = (file) => {
+    if (!file || (file.file_size && Number(file.file_size) > 5 * 1024 * 1024)) return;
+    if (previewCacheRef.current.has(getPreviewCacheKey(file))) return;
+    if (prefetchTimerRef.current) clearTimeout(prefetchTimerRef.current);
+    prefetchTimerRef.current = setTimeout(() => {
+      loadPreviewContent(file).catch(() => {});
+    }, 100);
+  };
 
   // Hidden File & Folder Inputs
   const fileInputRef = useRef(null);
@@ -1238,7 +1332,16 @@ export default function DocStoreHome({ onBackToDashboard }) {
                         <div style={{ minWidth: 0, flex: 1 }}>
                           <div
                             title={`Click to view ${file.file_name}`}
-                            onClick={() => setPreviewFile(file)}
+                            onClick={() => handleOpenPreview(file)}
+                            onMouseEnter={(e) => {
+                              e.currentTarget.style.color = '#2563EB';
+                              e.currentTarget.style.textDecoration = 'underline';
+                              handlePrefetchFile(file);
+                            }}
+                            onMouseLeave={(e) => {
+                              e.currentTarget.style.color = '#0F172A';
+                              e.currentTarget.style.textDecoration = 'none';
+                            }}
                             style={{
                               fontWeight: 600,
                               color: '#0F172A',
@@ -1247,14 +1350,6 @@ export default function DocStoreHome({ onBackToDashboard }) {
                               textOverflow: 'ellipsis',
                               cursor: 'pointer',
                               transition: 'color 0.15s ease'
-                            }}
-                            onMouseEnter={(e) => {
-                              e.currentTarget.style.color = '#2563EB';
-                              e.currentTarget.style.textDecoration = 'underline';
-                            }}
-                            onMouseLeave={(e) => {
-                              e.currentTarget.style.color = '#0F172A';
-                              e.currentTarget.style.textDecoration = 'none';
                             }}
                           >
                             {file.file_name}
@@ -1306,7 +1401,8 @@ export default function DocStoreHome({ onBackToDashboard }) {
                         {/* Preview in In-App View Modal (auto-closes on logout/inactivity) */}
                         <button
                           type="button"
-                          onClick={() => setPreviewFile(file)}
+                          onClick={() => handleOpenPreview(file)}
+                          onMouseEnter={() => handlePrefetchFile(file)}
                           className="btn-doc-action"
                           title="View file"
                         >
@@ -2129,20 +2225,14 @@ export default function DocStoreHome({ onBackToDashboard }) {
                 {isEditableDocument(previewFile.file_name) && (
                   <button
                     type="button"
-                    disabled={previewCopying}
+                    disabled={previewCopying || previewLoading}
                     onClick={async () => {
                       setPreviewCopying(true);
                       try {
-                        const res = await fetch(`${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}?download=1&_t=${Date.now()}`);
-                        let textToCopy = '';
-                        if (isEditableTextFile(previewFile.file_name)) {
-                          textToCopy = await res.text();
-                        } else {
-                          const blob = await res.blob();
-                          const html = await extractWordToHtml(blob, previewFile.file_name);
-                          const tempDiv = document.createElement('div');
-                          tempDiv.innerHTML = html || '';
-                          textToCopy = tempDiv.innerText || tempDiv.textContent || '';
+                        let textToCopy = previewData?.plainText;
+                        if (typeof textToCopy !== 'string') {
+                          const loaded = await loadPreviewContent(previewFile);
+                          textToCopy = loaded?.plainText || '';
                         }
                         await navigator.clipboard.writeText(textToCopy);
                         setPreviewCopied(true);
@@ -2220,15 +2310,55 @@ export default function DocStoreHome({ onBackToDashboard }) {
             </div>
 
             <div style={{ flex: 1, background: '#F8FAFC', display: 'flex', alignItems: 'center', justifyContent: 'center', overflow: 'auto', minHeight: '420px' }}>
-              {/\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(previewFile.file_name || '') ? (
+              {previewLoading ? (
+                <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '12px', color: '#475569' }}>
+                  <RefreshCw size={28} className="spin" color="#2563EB" />
+                  <span style={{ fontSize: '13.5px', fontWeight: 600 }}>Loading file preview...</span>
+                </div>
+              ) : previewData?.kind === 'text' ? (
+                <pre
+                  style={{
+                    width: '100%',
+                    height: '78vh',
+                    margin: 0,
+                    padding: '20px 24px',
+                    overflow: 'auto',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                    fontSize: '13.5px',
+                    lineHeight: '1.6',
+                    whiteSpace: 'pre-wrap',
+                    wordBreak: 'break-word',
+                    boxSizing: 'border-box'
+                  }}
+                >
+                  {previewData.content}
+                </pre>
+              ) : previewData?.kind === 'html' ? (
+                <div
+                  style={{
+                    width: '100%',
+                    height: '78vh',
+                    padding: '24px 28px',
+                    overflow: 'auto',
+                    background: '#FFFFFF',
+                    color: '#0F172A',
+                    fontSize: '14px',
+                    lineHeight: '1.65',
+                    boxSizing: 'border-box'
+                  }}
+                  dangerouslySetInnerHTML={{ __html: previewData.content }}
+                />
+              ) : /\.(png|jpe?g|gif|webp|svg|bmp)$/i.test(previewFile.file_name || '') ? (
                 <img
-                  src={`${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}`}
+                  src={previewData?.content || `${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}`}
                   alt={previewFile.file_name}
                   style={{ maxWidth: '100%', maxHeight: '78vh', objectFit: 'contain' }}
                 />
               ) : (
                 <iframe
-                  src={`${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}`}
+                  src={previewData?.content || `${API_BASE_URL}/api/docs/file/${encodeURIComponent(previewFile.file_key)}`}
                   title={previewFile.file_name}
                   style={{ width: '100%', height: '78vh', border: 'none', background: '#FFFFFF' }}
                 />

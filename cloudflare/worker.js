@@ -3435,30 +3435,50 @@ export default {
         const rawKey = path.replace('/api/docs/file/', '');
         const fileKey = decodeURIComponent(rawKey);
         const isDownload = url.searchParams.get('download') === '1' || url.searchParams.get('download') === 'true';
+        const passedName = url.searchParams.get('name');
 
-        const record = await env.DB.prepare('SELECT * FROM doc_store_files WHERE file_key = ? OR id = ?').bind(fileKey, fileKey).first();
+        // Run R2 fetch in parallel with D1 lookup (skip D1 wait when filename is passed and key exists in R2)
+        const r2Promise = env.DOCS_BUCKET ? env.DOCS_BUCKET.get(fileKey) : Promise.resolve(null);
+        const dbPromise = passedName
+          ? Promise.resolve(null)
+          : env.DB.prepare('SELECT file_key, file_name FROM doc_store_files WHERE file_key = ? OR id = ?').bind(fileKey, fileKey).first();
 
-        if (env.DOCS_BUCKET) {
-          const targetKey = record?.file_key || fileKey;
-          const r2Object = await env.DOCS_BUCKET.get(targetKey);
-          if (r2Object) {
-            const headers = new Headers();
-            r2Object.writeHttpMetadata(headers);
-            headers.set('etag', r2Object.httpEtag);
-            headers.set('Access-Control-Allow-Origin', '*');
-            headers.set('Access-Control-Expose-Headers', 'Content-Disposition');
-            headers.set('Cache-Control', 'no-cache, no-store, must-revalidate');
-            const safeName = (record?.file_name || 'download').replace(/"/g, '');
-            headers.set(
-              'Content-Disposition',
-              isDownload
-                ? `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
-                : `inline; filename="${safeName}"`
-            );
-            return new Response(r2Object.body, { headers });
+        let [r2Object, record] = await Promise.all([r2Promise, dbPromise]);
+
+        if (!r2Object && env.DOCS_BUCKET) {
+          if (!record && !passedName) {
+            // already queried above
+          } else if (!record) {
+            record = await env.DB.prepare('SELECT file_key, file_name FROM doc_store_files WHERE file_key = ? OR id = ?').bind(fileKey, fileKey).first();
+          }
+          if (record?.file_key && record.file_key !== fileKey) {
+            r2Object = await env.DOCS_BUCKET.get(record.file_key);
           }
         }
 
+        if (r2Object) {
+          const headers = new Headers();
+          r2Object.writeHttpMetadata(headers);
+          headers.set('etag', r2Object.httpEtag);
+          headers.set('Access-Control-Allow-Origin', '*');
+          headers.set('Access-Control-Expose-Headers', 'Content-Disposition');
+          headers.set(
+            'Cache-Control',
+            isDownload ? 'no-cache, no-store, must-revalidate' : 'private, max-age=300'
+          );
+          const safeName = (passedName || record?.file_name || fileKey.split('/').pop() || 'download').replace(/"/g, '');
+          headers.set(
+            'Content-Disposition',
+            isDownload
+              ? `attachment; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(safeName)}`
+              : `inline; filename="${safeName}"`
+          );
+          return new Response(r2Object.body, { headers });
+        }
+
+        if (!record) {
+          record = await env.DB.prepare('SELECT * FROM doc_store_files WHERE file_key = ? OR id = ?').bind(fileKey, fileKey).first();
+        }
         if (!record) {
           return new Response(JSON.stringify({ success: false, message: 'File not found in Doc Store' }), {
             status: 404,
